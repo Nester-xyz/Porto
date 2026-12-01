@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+  <title>Porto</title>
+  <circle cx="14" cy="14" r="14" fill="#0a5cff"/>
+  <path d="M8 14h11M15 9.5l4.5 4.5-4.5 4.5" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
