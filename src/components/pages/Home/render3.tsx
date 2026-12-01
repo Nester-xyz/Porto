@@ -1,101 +1,127 @@
+import React from "react";
+import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { getBlueskyProfileUrl } from "@/lib/constant";
 import { Render3Props } from "@/types/render";
-import { CheckCircle } from "lucide-react";
-import { Tweet } from "@/types/tweets";
+import { formatCount } from "@/lib/parse/display";
+import { PageTitle, RouteArrived } from "@/components/transit";
+import VideoListDialog from "@/components/VideoListDialog";
+
+const SummaryRow = ({
+  label,
+  detail,
+  value,
+  strong = false,
+  children,
+}: {
+  label: string;
+  detail?: string;
+  value: number;
+  strong?: boolean;
+  children?: React.ReactNode;
+}) => (
+  <div className="flex items-baseline justify-between gap-4 border-b py-3">
+    <dt className="min-w-0 font-bold">
+      {label}
+      {detail && (
+        <span className="block text-sm font-medium text-muted-foreground">
+          {detail}
+        </span>
+      )}
+      {children}
+    </dt>
+    <dd
+      className={
+        strong
+          ? "m-0 text-[22px] font-extrabold whitespace-nowrap"
+          : "m-0 text-xl font-bold whitespace-nowrap"
+      }
+    >
+      {formatCount(value)}
+    </dd>
+  </div>
+);
 
 const RenderStep3: React.FC<Render3Props> = ({
   shareableData,
   setCurrentStep,
 }) => {
-  const { totalTweets, validTweetsData, selectedTweetIds, skippedVideos } =
-    shareableData;
-  const importedCount = selectedTweetIds.length
-    ? selectedTweetIds.length
-    : (validTweetsData?.length ?? 0);
-  const skippedCount = totalTweets - importedCount;
+  const {
+    totalTweets,
+    validTweets,
+    selectedTweetIds,
+    skippedVideos = [],
+    importResult,
+  } = shareableData;
+
+  const imported = importResult?.imported ?? selectedTweetIds.length;
+  const alreadyImported = importResult?.alreadyImported ?? 0;
+  const leftBehind = Math.max(totalTweets - validTweets, 0);
+  const notSelected = Math.max(validTweets - selectedTweetIds.length, 0);
+
+  const title =
+    imported > 0
+      ? `${formatCount(imported)} ${imported === 1 ? "tweet is" : "tweets are"} on Bluesky`
+      : alreadyImported > 0
+        ? "Everything was already on Bluesky"
+        : "No new tweets to import";
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4">
-        <div className="text-center">
-          <div className="flex justify-center mb-4">
-            <CheckCircle className="w-16 h-16 text-green-500" />
-          </div>
-          <h2 className="text-2xl font-semibold text-foreground mb-2">
-            Import Complete!
-          </h2>
-          <p className="text-muted-foreground mb-6">
-            Your tweets have been successfully imported to Bluesky
-          </p>
-        </div>
+    <div className="flex flex-1 flex-col gap-6">
+      <RouteArrived />
 
-        <Card className="p-4">
-          <h3 className="font-semibold mb-2">Import Summary</h3>
-          <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              Total tweets found: {totalTweets}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Successfully imported: {importedCount}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Skipped: {skippedCount} (unselected or invalid)
-            </p>
-          </div>
-        </Card>
+      <PageTitle title={title}>
+        {imported > 0
+          ? "Each post carries the date it was first tweeted."
+          : undefined}
+      </PageTitle>
 
-        {skippedVideos && skippedVideos.length > 0 && (
-          <Card className="p-4">
-            <h3 className="font-semibold mb-2">Tweets with Skipped Videos</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              The following tweets had videos that were not uploaded because
-              your email is not confirmed on Bluesky.
-            </p>
-            <div className="max-h-40 overflow-y-auto space-y-2">
-              {skippedVideos.map((tweet: Tweet["tweet"]) => (
-                <div key={tweet.id} className="p-2 border rounded-md">
-                  <p className="text-sm">{tweet.full_text}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
+      <dl className="m-0 flex flex-col border-t">
+        <SummaryRow label="Imported" value={imported} strong />
+        {alreadyImported > 0 && (
+          <SummaryRow
+            label="Already on Bluesky"
+            detail="Posted in an earlier run, so skipped"
+            value={alreadyImported}
+          />
         )}
-
-        <Card className="p-6 bg-linear-to-r from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 border-none">
-          <div className="text-center space-y-4">
-            <h3 className="font-semibold text-foreground">Support Our Work</h3>
-            <p className="text-sm text-muted-foreground">
-              If you found this tool helpful, consider supporting us to keep it
-              free and maintained
-            </p>
-            <Button
-              className="bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg transform transition hover:scale-105"
-              onClick={() =>
-                window.open("https://ko-fi.com/nesterdev", "_blank")
-              }
-            >
-              Donate us on Ko-Fi
-            </Button>
-          </div>
-        </Card>
-
-        <div className="flex space-x-4 mt-4">
-          <Button
-            onClick={() => setCurrentStep(1)}
-            variant="outline"
-            className="flex-1"
+        {notSelected > 0 && (
+          <SummaryRow
+            label="Not selected"
+            detail="Tweets you unticked"
+            value={notSelected}
+          />
+        )}
+        <SummaryRow
+          label="Left behind"
+          detail="Retweets, quotes, replies to others and tweets outside your dates"
+          value={leftBehind}
+        />
+        {skippedVideos.length > 0 && (
+          <SummaryRow
+            label="Videos not uploaded"
+            detail="Usually because your Bluesky email isn't verified."
+            value={skippedVideos.length}
           >
-            Import More Tweets
-          </Button>
-          <Button
-            onClick={() => window.open(getBlueskyProfileUrl(), "_blank")}
-            className="flex-1 dark:text-white bg-blue-600 hover:bg-blue-700"
-          >
-            Open Bluesky
-          </Button>
-        </div>
+            <VideoListDialog
+              tweets={skippedVideos}
+              description="These tweets' videos weren't uploaded to Bluesky."
+              className="mt-1 text-sm text-link"
+            />
+          </SummaryRow>
+        )}
+      </dl>
+
+      <div className="mt-auto flex flex-col gap-2.5 pt-2">
+        <Button asChild size="lg">
+          <a href={getBlueskyProfileUrl()} target="_blank" rel="noreferrer">
+            Open my profile
+            <ArrowUpRight aria-hidden="true" />
+          </a>
+        </Button>
+        <Button variant="outline" size="lg" onClick={() => setCurrentStep(1)}>
+          Import another archive
+        </Button>
       </div>
     </div>
   );

@@ -1,176 +1,171 @@
-import {
-  Upload,
-  X,
-  Folder as FolderIcon,
-  CheckCircle,
-  XCircle,
-} from "lucide-react";
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState } from "react";
+import { Folder, FolderOpen } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { CheckItem } from "@/components/transit";
+import { ArchiveInfo } from "@/lib/parse/archive";
 
 type FileUploadProps = {
+  files: File[];
+  archive: ArchiveInfo;
+  tweetCount?: number;
   onFilesChange: (files: File[]) => void;
-  onTargetFileFound: (found: boolean) => void;
-  targetFileName: string;
 };
 
+const INPUT_ID = "archive-input";
+
+const FolderInput = ({
+  onFiles,
+}: {
+  onFiles: (files: FileList | null) => void;
+}) => (
+  <input
+    id={INPUT_ID}
+    type="file"
+    className="sr-only"
+    onChange={(e) => {
+      onFiles(e.target.files);
+      // Allow picking the same folder again after a change.
+      e.target.value = "";
+    }}
+    {...({
+      webkitdirectory: "true",
+      directory: "true",
+    } as React.InputHTMLAttributes<HTMLInputElement>)}
+  />
+);
+
 const FileUpload: React.FC<FileUploadProps> = ({
+  files,
+  archive,
+  tweetCount,
   onFilesChange,
-  onTargetFileFound,
-  targetFileName,
 }) => {
-  const [files, setFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [folderName, setFolderName] = useState<string>("");
-  const targetFileFound =
-    files.length > 0
-      ? files.some((file) => file.name === targetFileName)
-      : null;
 
-  useEffect(() => {
-    onTargetFileFound(targetFileFound ?? false);
-  }, [targetFileFound, onTargetFileFound]);
+  const handleFiles = (newFiles: FileList | null) => {
+    if (newFiles && newFiles.length > 0) onFilesChange(Array.from(newFiles));
+  };
 
-  const handleFiles = useCallback(
-    (newFiles: FileList | null) => {
-      if (newFiles && newFiles.length > 0) {
-        const newFilesArray = Array.from(newFiles);
-        const firstFile = newFilesArray[0];
-
-        if (firstFile.webkitRelativePath) {
-          setFolderName(firstFile.webkitRelativePath.split("/")[0]);
-        } else if (newFilesArray.length === 1) {
-          setFolderName(newFilesArray[0].name);
-        } else {
-          setFolderName(`${newFilesArray.length} files selected`);
-        }
-
-        setFiles(newFilesArray);
-        onFilesChange(newFilesArray);
-      }
+  const dragProps = {
+    onDragEnter: (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragging(true);
     },
-    [onFilesChange]
-  );
-
-  const clearFiles = useCallback(() => {
-    setFiles([]);
-    setFolderName("");
-    onFilesChange([]);
-  }, [onFilesChange]);
-
-  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
+    onDragOver: (e: React.DragEvent) => e.preventDefault(),
+    onDragLeave: (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragging(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragging(false);
+      handleFiles(e.dataTransfer.files);
+    },
   };
 
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  };
+  if (files.length === 0) {
+    return (
+      <label
+        htmlFor={INPUT_ID}
+        {...dragProps}
+        className={cn(
+          "flex cursor-pointer flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+          isDragging
+            ? "border-primary bg-tint"
+            : "border-input hover:border-primary",
+        )}
+      >
+        <span className="grid size-14 place-items-center rounded-2xl bg-tint text-primary">
+          <FolderOpen className="size-7" aria-hidden="true" />
+        </span>
+        <span className="text-[17px] font-extrabold">
+          Choose your archive folder
+        </span>
+        <span className="text-sm text-muted-foreground">
+          The folder you unzipped from X. It has a <b>data</b> folder inside.
+        </span>
+        <span className={buttonVariants({ size: "sm" })}>Choose folder</span>
+        <span className="text-[13px] text-muted-foreground">
+          Folders can't be dragged in, so click to choose.
+        </span>
+        <FolderInput onFiles={handleFiles} />
+      </label>
+    );
+  }
 
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    handleFiles(e.dataTransfer.files);
-  };
+  const ok = archive.hasTweets && archive.hasAccount;
 
   return (
-    <div className="w-full max-w-lg mx-auto">
-      <div
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragEnter={handleDragEnter}
-        onDragLeave={handleDragLeave}
-        className={`flex items-center justify-center w-full px-6 mt-2 border-2 border-dashed rounded-lg transition-colors duration-200 ease-in-out
-          ${files.length > 0 ? "py-6" : "py-10"}
-          ${
-            isDragging
-              ? "border-blue-500 bg-blue-50 dark:bg-gray-700"
-              : files.length > 0
-                ? "border-blue-500 bg-blue-50 dark:bg-gray-800"
-                : "border-gray-300 dark:border-gray-600 hover:border-blue-400 dark:hover:border-blue-500"
-          }
-        `}
-      >
-        {files.length === 0 ? (
-          <div className="text-center">
-            <label htmlFor="file-upload" className="cursor-pointer">
-              <Upload className="w-12 h-12 mx-auto text-gray-400" />
-              <h3 className="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">
-                <span className="text-blue-600 dark:text-blue-400">
-                  Click to select your Twitter archive folder
-                </span>
-              </h3>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Your data will be processed locally and never uploaded.
-              </p>
-              <p className="mt-1 text-xs text-yellow-600 dark:text-yellow-500">
-                Folder upload is not supported via drag & drop. <br /> Please
-                click to select.
-              </p>
-              <input
-                id="file-upload"
-                type="file"
-                onChange={(e) => handleFiles(e.target.files)}
-                className="hidden"
-                {...({
-                  webkitdirectory: "true",
-                  directory: "true",
-                } as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </label>
+    <section
+      aria-label="Selected archive"
+      {...dragProps}
+      className={cn(
+        "flex flex-col gap-3 rounded-2xl border-2 px-4 py-3.5",
+        ok ? "border-primary" : "border-destructive",
+        isDragging && "bg-tint",
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-tint text-primary">
+          <Folder className="size-6" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-bold" title={archive.folderName}>
+            {archive.folderName}
           </div>
-        ) : (
-          <div className="w-full">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center min-w-0">
-                <FolderIcon
-                  className="shrink-0 w-10 h-10 text-blue-500"
-                  aria-hidden="true"
-                />
-                <div className="ml-4 min-w-0">
-                  <p className="text-base font-medium text-gray-900 dark:text-gray-100 truncate">
-                    {folderName}
-                  </p>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
-                    {files.length} files
-                  </p>
-                  {targetFileFound !== null && (
-                    <div className="flex items-center mt-1">
-                      {targetFileFound ? (
-                        <CheckCircle className="w-4 h-4 text-green-500" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-red-500" />
-                      )}
-                      <p className="ml-1.5 text-xs text-gray-600 dark:text-gray-400">
-                        {targetFileName}{" "}
-                        {targetFileFound ? "found" : "not found"}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="shrink-0 ml-4">
-                <button
-                  onClick={clearFiles}
-                  className="p-1 text-gray-500 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-                >
-                  <span className="sr-only">Remove folder</span>
-                  <X className="w-6 h-6" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+          <div className="text-sm text-muted-foreground">
+            {archive.fileCount.toLocaleString()} files
           </div>
-        )}
+        </div>
+        <label
+          htmlFor={INPUT_ID}
+          className={cn(
+            buttonVariants({ variant: "secondary", size: "sm" }),
+            "h-11 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+          )}
+        >
+          Change
+          <FolderInput onFiles={handleFiles} />
+        </label>
       </div>
-    </div>
+
+      <ul className="flex flex-col gap-2 border-t pt-3">
+        <CheckItem ok={archive.hasTweets}>
+          {archive.hasTweets ? (
+            <>
+              <b>tweets.js</b>
+              {tweetCount !== undefined
+                ? ` with ${tweetCount.toLocaleString()} tweets`
+                : " found"}
+            </>
+          ) : (
+            <>
+              <b>tweets.js</b> not found. Choose the folder that has a{" "}
+              <b>data</b> folder inside.
+            </>
+          )}
+        </CheckItem>
+        {archive.images + archive.videos > 0 && (
+          <CheckItem ok>
+            <b>tweets_media</b> with {archive.images.toLocaleString()} images
+            and {archive.videos.toLocaleString()} videos
+          </CheckItem>
+        )}
+        <CheckItem ok={archive.hasAccount}>
+          {archive.hasAccount ? (
+            <>
+              <b>account.js</b> found
+            </>
+          ) : (
+            <>
+              <b>account.js</b> not found. Porto needs it to keep your threads
+              together.
+            </>
+          )}
+        </CheckItem>
+      </ul>
+    </section>
   );
 };
 

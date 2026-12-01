@@ -1,76 +1,78 @@
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CgDanger } from "react-icons/cg";
 import { Button } from "@/components/ui/button";
+import { PageTitle, RouteList } from "@/components/transit";
 
 interface LoginFormProps {
   onLogin: (identifier: string) => Promise<void>;
-  error: string;
   isLoading: boolean;
 }
 
-const LoginForm = ({ onLogin, error, isLoading }: LoginFormProps) => {
+// Sign-in errors are shown as toasts (see Login.tsx), not inline.
+const LoginForm = ({ onLogin, isLoading }: LoginFormProps) => {
   const [identifier, setIdentifier] = useState("");
-
-  const handleSubmit = async () => {
-    if (!identifier.trim()) {
-      alert("Please enter your Bluesky handle or DID.");
-      return;
-    }
-
-    await onLogin(identifier.trim());
-  };
+  const trimmed = identifier.trim();
 
   return (
-    <div className="flex items-center justify-center min-h-screen">
-      <Card className="w-full max-w-md p-6 shadow-md rounded-lg">
-        <CardHeader>
-          <CardTitle className="text-center text-3xl">Connect Bluesky</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleSubmit();
-            }}
-          >
-            {error && (
-              <div
-                id="error"
-                className="mt-1 text-sm border rounded-md p-2 flex gap-2 bg-red-100 border-red-400 text-red-600 dark:bg-red-900 dark:border-red-700 dark:text-red-100"
-              >
-                <CgDanger className="shrink-0 mt-1" />
-                <span>{error}</span>
-              </div>
-            )}
+    <div className="flex flex-1 flex-col gap-7">
+      <div className="pt-4">
+        <PageTitle title="Move your tweets to Bluesky">
+          Porto reads your X archive on this computer and posts the tweets you
+          pick, at a pace that keeps your account safe.
+        </PageTitle>
+      </div>
 
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="identifier">Handle or DID</Label>
-              <Input
-                id="identifier"
-                type="text"
-                placeholder="johndoe.bsky.social"
-                className="mt-1"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                disabled={isLoading}
-              />
-            </div>
+      <RouteList
+        stops={[
+          {
+            title: "Sign in with Bluesky",
+            text: "Approve Porto on Bluesky's own page.",
+          },
+          {
+            title: "Pick your archive",
+            text: "The folder you unzipped from X, read on this computer.",
+          },
+          {
+            title: "Import at a safe pace",
+            text: "Choose tweets, pause any time, pick up where you left off.",
+          },
+        ]}
+      />
 
-            <p className="text-xs text-muted-foreground">
-              You&apos;ll continue in a secure Bluesky OAuth window and then return
-              to Porto.
-            </p>
+      <form
+        className="mt-auto flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (trimmed) void onLogin(trimmed);
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="identifier" className="text-sm font-bold">
+            Bluesky handle
+          </Label>
+          <Input
+            id="identifier"
+            type="text"
+            placeholder="you.bsky.social"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            disabled={isLoading}
+          />
+        </div>
 
-            <Button className="w-full mt-4" type="submit" disabled={isLoading}>
-              {isLoading ? "Connecting..." : "Continue with Bluesky"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+        <Button type="submit" size="lg" disabled={isLoading || !trimmed}>
+          {isLoading ? "Connecting…" : "Continue with Bluesky"}
+        </Button>
+
+        <p className="text-center text-[13px] text-muted-foreground">
+          You'll sign in on Bluesky's own page, then come back here. Porto
+          never sees your password.
+        </p>
+      </form>
     </div>
   );
 };

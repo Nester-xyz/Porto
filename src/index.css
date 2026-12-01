@@ -4,138 +4,125 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme {
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
-
-  --color-background: hsl(var(--background));
-  --color-foreground: hsl(var(--foreground));
-
-  --color-card: hsl(var(--card));
-  --color-card-foreground: hsl(var(--card-foreground));
-
-  --color-popover: hsl(var(--popover));
-  --color-popover-foreground: hsl(var(--popover-foreground));
-
-  --color-primary: hsl(var(--primary));
-  --color-primary-foreground: hsl(var(--primary-foreground));
-
-  --color-secondary: hsl(var(--secondary));
-  --color-secondary-foreground: hsl(var(--secondary-foreground));
-
-  --color-muted: hsl(var(--muted));
-  --color-muted-foreground: hsl(var(--muted-foreground));
-
-  --color-accent: hsl(var(--accent));
-  --color-accent-foreground: hsl(var(--accent-foreground));
-
-  --color-destructive: hsl(var(--destructive));
-  --color-destructive-foreground: hsl(var(--destructive-foreground));
-
-  --color-border: hsl(var(--border));
-  --color-input: hsl(var(--input));
-  --color-ring: hsl(var(--ring));
-
-  --color-chart-1: hsl(var(--chart-1));
-  --color-chart-2: hsl(var(--chart-2));
-  --color-chart-3: hsl(var(--chart-3));
-  --color-chart-4: hsl(var(--chart-4));
-  --color-chart-5: hsl(var(--chart-5));
-}
-
 /*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
+  Porto "Transit" theme: white ground, near-black ink, one strong blue for the
+  route, its stations and primary actions. Dark mode is the same
+  idea at night. Colours are plain hex so Tailwind's /opacity modifiers work.
 */
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
-  }
+@theme {
+  --font-sans: 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
 
-  /* Tailwind v4 no longer sets these in preflight; keep the v3 behaviour. */
-  input::placeholder,
-  textarea::placeholder {
-    color: var(--color-gray-400);
-  }
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-sm: calc(var(--radius) - 8px);
 
-  button:not(:disabled),
-  [role="button"]:not(:disabled) {
-    cursor: pointer;
-  }
-}
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
 
-@layer utilities {
-  /* body {
-  font-family: "Montserrat", sans-serif;
-} */
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
 
-  .shadow_custom {
-    box-shadow: 0px 2px 4px rgba(0, 0, 0, 0.2);
-  }
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Transit extras */
+  --color-track: var(--track);
+  --color-tint: var(--tint);
+  --color-tint-foreground: var(--tint-foreground);
+  --color-link: var(--link);
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-danger-text: var(--danger-text);
+  --color-danger-bg: var(--danger-bg);
 }
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 224 71.4% 4.1%;
-    --card: 0 0% 100%;
-    --card-foreground: 224 71.4% 4.1%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 224 71.4% 4.1%;
-    --primary: 220.9 39.3% 11%;
-    --primary-foreground: 210 20% 98%;
-    --secondary: 220 14.3% 95.9%;
-    --secondary-foreground: 220.9 39.3% 11%;
-    --muted: 220 14.3% 95.9%;
-    --muted-foreground: 220 8.9% 46.1%;
-    --accent: 220 14.3% 95.9%;
-    --accent-foreground: 220.9 39.3% 11%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
-    --ring: 224 71.4% 4.1%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-    --radius: 0.5rem;
+    --background: #ffffff;
+    --foreground: #0e1116;
+    --card: #ffffff;
+    --card-foreground: #0e1116;
+    --popover: #ffffff;
+    --popover-foreground: #0e1116;
+    --primary: #0a5cff;
+    --primary-foreground: #ffffff;
+    --secondary: #f1f3f6;
+    --secondary-foreground: #0e1116;
+    --muted: #f1f3f6;
+    --muted-foreground: #4a5260;
+    --accent: #f1f3f6;
+    --accent-foreground: #0e1116;
+    --destructive: #d61f1a;
+    --destructive-foreground: #ffffff;
+    --border: #d9dde3;
+    --input: #c3c9d2;
+    --ring: #0a5cff;
+    --radius: 1rem;
+
+    --track: #e6e9ee;
+    --tint: #e8efff;
+    --tint-foreground: #0a3fb0;
+    --link: #0a4fd8;
+    --success: #00a05a;
+    --success-text: #007a45;
+    --warn: #fff4d6;
+    --warn-text: #7a4f00;
+    --danger-text: #b3140f;
+    --danger-bg: #fdecec;
   }
+
   .dark {
-    --background: 224 71.4% 4.1%;
-    --foreground: 210 20% 98%;
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 210 20% 98%;
-    --primary-foreground: 220.9 39.3% 11%;
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 215 27.9% 16.9%;
-    --accent-foreground: 210 20% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 216 12.2% 83.9%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --background: #0e1116;
+    --foreground: #f2f4f7;
+    --card: #151a21;
+    --card-foreground: #f2f4f7;
+    --popover: #151a21;
+    --popover-foreground: #f2f4f7;
+    --primary: #0a5cff;
+    --primary-foreground: #ffffff;
+    --secondary: #1d232c;
+    --secondary-foreground: #f2f4f7;
+    --muted: #1d232c;
+    --muted-foreground: #9aa3b0;
+    --accent: #1d232c;
+    --accent-foreground: #f2f4f7;
+    --destructive: #e5483f;
+    --destructive-foreground: #ffffff;
+    --border: #2a313c;
+    --input: #3a424e;
+    --ring: #7aa7ff;
+
+    --track: #2a313c;
+    --tint: #14254a;
+    --tint-foreground: #a9c4ff;
+    --link: #7aa7ff;
+    --success: #00a05a;
+    --success-text: #3ccf8e;
+    --warn: #2a2110;
+    --warn-text: #ffc94d;
+    --danger-text: #ff8a80;
+    --danger-bg: #2c1414;
   }
 }
 
@@ -143,7 +130,48 @@
   * {
     @apply border-border;
   }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--tint);
+    color: var(--tint-foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Toast timer: the route line along a toast's bottom edge drains away. */
+@keyframes porto-toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
   }
 }

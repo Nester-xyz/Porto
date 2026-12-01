@@ -1,12 +1,9 @@
-"use client";
-
 import * as React from "react";
 import { CalendarIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
@@ -15,29 +12,25 @@ import {
 import { TDateRange } from "@/types/render";
 
 function formatDate(date: Date | undefined) {
-  if (!date) {
-    return "";
-  }
-
+  if (!date) return "";
   return date.toLocaleDateString("en-US", {
-    day: "2-digit",
-    month: "long",
+    day: "numeric",
+    month: "short",
     year: "numeric",
   });
 }
 
 function isValidDate(date: Date | undefined) {
-  if (!date) {
-    return false;
-  }
-  return !isNaN(date.getTime());
+  return !!date && !isNaN(date.getTime());
 }
 
 function SingleDatePicker({
+  id,
   label,
   date: initialDate,
   onDateChange,
 }: {
+  id: string;
   label: string;
   date: Date;
   onDateChange: (date: Date) => void;
@@ -57,23 +50,26 @@ function SingleDatePicker({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={label.toLowerCase()} className="px-1">
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        htmlFor={id}
+        className="text-[13px] font-semibold text-muted-foreground"
+      >
         {label}
-      </Label>
+      </label>
       <div className="relative">
         <Input
-          id={label.toLowerCase()}
+          id={id}
           value={value}
-          placeholder="June 01, 2025"
-          className="bg-background pr-10"
+          placeholder="Jun 1, 2025"
+          className="pr-11"
           onChange={(e) => {
-            const date = new Date(e.target.value);
+            const parsed = new Date(e.target.value);
             setValue(e.target.value);
-            if (isValidDate(date)) {
-              setDate(date);
-              setMonth(date);
-              onDateChange(date);
+            if (isValidDate(parsed)) {
+              setDate(parsed);
+              setMonth(parsed);
+              onDateChange(parsed);
             }
           }}
           onKeyDown={(e) => {
@@ -86,19 +82,18 @@ function SingleDatePicker({
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
-              id="date-picker"
               variant="ghost"
-              className="absolute top-1/2 right-2 size-6 -translate-y-1/2"
+              size="icon"
+              className="absolute top-0 right-0"
+              aria-label={`Pick the ${label.toLowerCase()} date`}
             >
-              <CalendarIcon className="size-3.5" />
-              <span className="sr-only">Select date</span>
+              <CalendarIcon />
             </Button>
           </PopoverTrigger>
           <PopoverContent
             className="w-auto overflow-hidden p-0"
             align="end"
-            alignOffset={-8}
-            sideOffset={10}
+            sideOffset={8}
           >
             <Calendar
               mode="single"
@@ -106,11 +101,11 @@ function SingleDatePicker({
               captionLayout="dropdown"
               month={month}
               onMonthChange={setMonth}
-              onSelect={(date) => {
-                if (!date) return;
-                setDate(date);
-                setValue(formatDate(date));
-                onDateChange(date);
+              onSelect={(picked) => {
+                if (!picked) return;
+                setDate(picked);
+                setValue(formatDate(picked));
+                onDateChange(picked);
                 setOpen(false);
               }}
             />
@@ -128,26 +123,29 @@ export function Calendar28({
   onDateChange: (range: TDateRange) => void;
   initialDate: TDateRange;
 }) {
-  const handleStartDateChange = (date: Date) => {
-    onDateChange({ ...initialDate, min_date: date });
-  };
-
-  const handleEndDateChange = (date: Date) => {
-    onDateChange({ ...initialDate, max_date: date });
-  };
-
   return (
-    <div className="flex gap-4">
-      <SingleDatePicker
-        label="Start Date"
-        date={initialDate.min_date!}
-        onDateChange={handleStartDateChange}
-      />
-      <SingleDatePicker
-        label="End Date"
-        date={initialDate.max_date!}
-        onDateChange={handleEndDateChange}
-      />
-    </div>
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-2 p-0 text-sm font-extrabold">
+        Tweets posted between
+      </legend>
+      <div className="grid grid-cols-2 gap-3">
+        <SingleDatePicker
+          id="date-from"
+          label="From"
+          date={initialDate.min_date!}
+          onDateChange={(date) =>
+            onDateChange({ ...initialDate, min_date: date })
+          }
+        />
+        <SingleDatePicker
+          id="date-to"
+          label="To"
+          date={initialDate.max_date!}
+          onDateChange={(date) =>
+            onDateChange({ ...initialDate, max_date: date })
+          }
+        />
+      </div>
+    </fieldset>
   );
 }

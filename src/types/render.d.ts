@@ -10,6 +10,11 @@ export interface shareableData {
   validTweetsData?: Tweet[];
   selectedTweetIds: string[];
   skippedVideos?: Tweet["tweet"][];
+  /** Counts from the run that finished, for the done screen. */
+  importResult?: {
+    imported: number;
+    alreadyImported: number;
+  };
 }
 
 export interface Render1Props {

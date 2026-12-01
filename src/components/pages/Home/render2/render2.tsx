@@ -1,9 +1,25 @@
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Render2Props } from "@/types/render";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { AlertTriangle, Info, Pause } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Render2Props } from "@/types/render";
 import { useUpload } from "@/hooks/useUpload";
+import { useLogInContext } from "@/hooks/useLogInContext";
 import { Tweet } from "@/types/tweets";
+import {
+  PACE_PRESETS,
+  PaceId,
+  estimateDurationMs,
+  formatDuration,
+  loadPacePreference,
+  savePacePreference,
+} from "@/lib/rateLimit/ImportPacer";
+import { formatCount } from "@/lib/parse/display";
+import { PageTitle, RouteProgress, RouteStepper } from "@/components/transit";
+import VideoListDialog from "@/components/VideoListDialog";
+import { cn } from "@/lib/utils";
+import PacePicker from "./PacePicker";
+import TweetPicker from "./TweetPicker";
+import NextPostCard from "./NextPostCard";
 
 // Prefer the ids already chosen by the user; otherwise select every valid tweet.
 const getInitialSelection = (
@@ -14,22 +30,66 @@ const getInitialSelection = (
   if (validTweetsData) return validTweetsData.map((t) => t.tweet.id);
   return null;
 };
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Eye } from "lucide-react";
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const Notice = ({
+  tone,
+  children,
+}: {
+  tone: "info" | "warn";
+  children: React.ReactNode;
+}) => {
+  const Icon = tone === "warn" ? AlertTriangle : Info;
+  return (
+    <div
+      role={tone === "warn" ? "alert" : "status"}
+      className={cn(
+        "flex items-start gap-3 rounded-2xl px-4 py-3 text-sm",
+        tone === "warn"
+          ? "bg-warn text-warn-text"
+          : "bg-tint text-tint-foreground",
+      )}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+};
+
+const ProgressBlock = ({
+  posted,
+  toGo,
+  value,
+}: {
+  posted: number;
+  toGo: number;
+  value: number;
+}) => (
+  <section aria-label="Import progress" className="flex flex-col gap-2.5">
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-[28px] font-extrabold tracking-[-0.02em]">
+        {formatCount(posted)}{" "}
+        <span className="text-[15px] font-semibold tracking-normal text-muted-foreground">
+          posted
+        </span>
+      </span>
+      <span className="text-[15px] font-semibold text-muted-foreground">
+        {formatCount(toGo)} to go
+      </span>
+    </div>
+    <RouteProgress value={value} label="Import progress" />
+  </section>
+);
 
 const RenderStep2: React.FC<Render2Props> = ({
   setCurrentStep,
   shareableData,
   setShareableData,
 }) => {
-  const { totalTweets, validTweets, validTweetsData, selectedTweetIds } =
-    shareableData;
+  const { validTweets, validTweetsData, selectedTweetIds } = shareableData;
+  const tweets = useMemo(() => validTweetsData ?? [], [validTweetsData]);
+
   const [selectedIds, setSelectedIds] = useState<string[]>(
     () => getInitialSelection(validTweetsData, selectedTweetIds) ?? [],
   );
@@ -37,12 +97,6 @@ const RenderStep2: React.FC<Render2Props> = ({
     validTweetsData,
     selectedTweetIds,
   });
-  const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(50);
-  const [isEmailConfirmed] = useState(
-    () => localStorage.getItem("emailConfirmed") === "true",
-  );
-
   // Reset the selection when the incoming tweets or ids change.
   if (
     selectionSource.validTweetsData !== validTweetsData ||
@@ -53,194 +107,204 @@ const RenderStep2: React.FC<Render2Props> = ({
     if (nextSelection) setSelectedIds(nextSelection);
   }
 
+  const [isEmailConfirmed] = useState(
+    () => localStorage.getItem("emailConfirmed") === "true",
+  );
+  const { profile } = useLogInContext();
+  const handle = profile?.handle ?? localStorage.getItem("handle") ?? "";
+  const [pace, setPace] = useState<PaceId>(loadPacePreference);
+  const preset = PACE_PRESETS[pace];
+
   const tweetsWithVideos = useMemo(
     () =>
-      validTweetsData?.filter(
-        (t) => t.tweet.extended_entities?.media?.[0]?.type === "video",
-      ) ?? [],
-    [validTweetsData],
+      tweets
+        .filter((t) => t.tweet.extended_entities?.media?.[0]?.type === "video")
+        .map((t) => t.tweet),
+    [tweets],
   );
 
   const {
     isProcessing,
     progress,
     tweet_to_bsky,
+    stopImport,
+    stopInfo,
+    pacingStatus,
+    postsLast24h,
     skippedVideos,
     currentTweetId,
     importedCount,
     skippedExistingCount,
-  } = useUpload({
-    shareableData,
-  });
+    processedCount,
+    totalCount,
+  } = useUpload({ shareableData });
 
-  // Reads the latest selection without re-running when it changes.
+  // Reads the latest values without re-running when they change.
   const onImportFinished = useEffectEvent(() => {
-    if (selectedIds.length > 0) {
-      setShareableData({ ...shareableData, selectedTweetIds: selectedIds });
-      setCurrentStep(3);
-    }
+    if (selectedIds.length === 0) return;
+    setShareableData({
+      ...shareableData,
+      selectedTweetIds: selectedIds,
+      skippedVideos,
+      importResult: {
+        imported: importedCount,
+        alreadyImported: skippedExistingCount,
+      },
+    });
+    setCurrentStep(3);
   });
 
   useEffect(() => {
-    if (!isProcessing && progress === 100) {
-      onImportFinished();
-    }
+    if (!isProcessing && progress === 100) onImportFinished();
   }, [isProcessing, progress]);
 
-  const toggleId = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id],
-    );
+  const changePace = (next: PaceId) => {
+    setPace(next);
+    savePacePreference(next);
   };
 
-  const filteredTweets =
-    validTweetsData?.filter((t) =>
-      t.tweet.full_text.toLowerCase().includes(query.toLowerCase()),
-    ) || [];
+  const startImport = () => tweet_to_bsky(selectedIds, pace);
 
-  const displayTweets = filteredTweets.slice(0, visibleCount);
+  const currentTweet = useMemo(
+    () => tweets.find((t) => t.tweet.id === currentTweetId)?.tweet,
+    [tweets, currentTweetId],
+  );
+
+  const remaining = Math.max(totalCount - processedCount, 0);
+  const todayLabel = `${formatCount(postsLast24h)} of ${formatCount(
+    preset.maxPerDay,
+  )} posts today`;
+
+  if (isProcessing) {
+    return (
+      <div className="flex flex-1 flex-col gap-5">
+        <RouteStepper current="import" />
+        <PageTitle title={`Importing ${formatCount(totalCount)} tweets`}>
+          {remaining > 0
+            ? `${capitalize(
+                formatDuration(estimateDurationMs(remaining, preset)),
+              )} left at the ${preset.label} pace.`
+            : "Finishing up."}
+        </PageTitle>
+        <div className="flex flex-col gap-2">
+          <ProgressBlock posted={importedCount} toGo={remaining} value={progress} />
+          {skippedExistingCount > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {formatCount(skippedExistingCount)} already on Bluesky, skipped.
+            </p>
+          )}
+        </div>
+        <PacePicker
+          pace={pace}
+          disabled
+          aside={todayLabel}
+          note="Pause to change the pace."
+        />
+        <NextPostCard
+          slot={pacingStatus}
+          tweet={currentTweet}
+          handle={handle}
+          displayName={profile?.displayName}
+          avatar={profile?.avatar}
+        />
+        <div className="mt-auto flex flex-col gap-2 pt-2">
+          <Button variant="outline" size="lg" onClick={stopImport}>
+            <Pause aria-hidden="true" />
+            Pause import
+          </Button>
+          <p className="text-center text-[13px] text-muted-foreground">
+            Progress is saved after every post. If you close Porto, import the
+            same archive again to carry on.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (stopInfo) {
+    return (
+      <div className="flex flex-1 flex-col gap-5">
+        <RouteStepper current="import" />
+        <PageTitle
+          title={stopInfo.kind === "paused" ? "Import paused" : "Import stopped"}
+        >
+          {formatCount(importedCount)} posted this run
+          {skippedExistingCount > 0
+            ? `, ${formatCount(skippedExistingCount)} already on Bluesky`
+            : ""}
+          .
+        </PageTitle>
+        <ProgressBlock posted={importedCount} toGo={remaining} value={progress} />
+        <Notice tone={stopInfo.kind === "paused" ? "info" : "warn"}>
+          {stopInfo.message}
+        </Notice>
+        <PacePicker pace={pace} onChange={changePace} aside={todayLabel} />
+        <div className="mt-auto grid grid-cols-[auto_minmax(0,1fr)] gap-3 pt-2">
+          <Button variant="outline" size="lg" onClick={() => setCurrentStep(1)}>
+            Back
+          </Button>
+          <Button size="lg" onClick={startImport}>
+            Resume import
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <h3 className="font-semibold mb-2">Tweet Analysis</h3>
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            Total tweets found: {totalTweets}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Valid tweets to import: {validTweets}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Excluded: {totalTweets - validTweets} (quotes, retweets, replies, or
-            outside date range)
-          </p>
-          {!isEmailConfirmed && (
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-yellow-700 dark:text-yellow-500">
-                Your email isn't verified. Videos won't be uploaded.
-              </p>
-              {tweetsWithVideos.length > 0 && (
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <Button variant="outline" size="sm">
-                      <Eye />
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Tweets with Videos</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {tweetsWithVideos.map((t) => (
-                        <div key={t.tweet.id} className="p-2 border rounded-md">
-                          <p className="text-sm">{t.tweet.full_text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </DialogContent>
-                </Dialog>
-              )}
-            </div>
-          )}
-        </div>
-      </Card>
+    <div className="flex flex-1 flex-col gap-5">
+      <RouteStepper current="choose" />
+      <PageTitle title="Choose tweets">
+        {formatCount(validTweets)} tweets can move. Untick any you'd rather
+        leave behind.
+      </PageTitle>
 
-      <div className="flex mb-2 space-x-2">
-        <input
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setVisibleCount(50);
-          }}
-          placeholder="Search tweets..."
-          className="flex-1 dark:bg-gray-800 px-2 py-1 border rounded-md"
-        />
-        <Button
-          variant="outline"
-          onClick={() =>
-            selectedIds.length === filteredTweets.length
-              ? setSelectedIds([])
-              : setSelectedIds(filteredTweets.map((t) => t.tweet.id))
-          }
-        >
-          {selectedIds.length === filteredTweets.length
-            ? "Deselect All"
-            : "Select All"}
-        </Button>
-      </div>
-
-      {validTweetsData && (
-        <Card className="p-4 max-h-60 overflow-y-auto">
-          <h3 className="font-semibold mb-2">
-            Select Tweets ({selectedIds.length})
-          </h3>
-          <div className="space-y-2">
-            {displayTweets.map((t) => (
-              <label key={t.tweet.id} className="flex items-start space-x-2">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={selectedIds.includes(t.tweet.id)}
-                  onChange={() => toggleId(t.tweet.id)}
-                />
-                <span className="text-sm">{t.tweet.full_text}</span>
-              </label>
-            ))}
+      {!isEmailConfirmed && tweetsWithVideos.length > 0 && (
+        <Notice tone="warn">
+          <div className="flex items-start justify-between gap-3">
+            <p>
+              Your Bluesky email isn't verified, so{" "}
+              {formatCount(tweetsWithVideos.length)}{" "}
+              {tweetsWithVideos.length === 1 ? "video" : "videos"} won't upload.
+              Those tweets still import as text.
+            </p>
+            <VideoListDialog
+              tweets={tweetsWithVideos}
+              description="Verify your email in Bluesky's settings before importing to bring these videos along."
+              className="text-warn-text"
+            />
           </div>
-          {filteredTweets.length > visibleCount && (
-            <div className="mt-2 flex justify-center">
-              <Button
-                variant="outline"
-                onClick={() => setVisibleCount((c) => c + 50)}
-              >
-                Load More
-              </Button>
-            </div>
-          )}
-        </Card>
+        </Notice>
       )}
 
-      {isProcessing && (
-        <div className="space-y-2">
-          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
-            <div
-              className="bg-blue-600 h-2.5 rounded-full"
-              style={{ width: `${progress}%` }}
-            ></div>
-          </div>
-          <div className="text-xs text-muted-foreground space-y-1">
-            <p>Current tweet ID: {currentTweetId ?? "starting..."}</p>
-            <p>Imported this run: {importedCount}</p>
-            {skippedExistingCount > 0 && (
-              <p>Skipped already imported tweets: {skippedExistingCount}</p>
-            )}
-          </div>
-        </div>
-      )}
+      <TweetPicker
+        tweets={tweets}
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
+      />
 
-      <div className="flex space-x-4">
-        <Button
-          onClick={() => setCurrentStep(1)}
-          variant="outline"
-          className="flex-1"
-          disabled={isProcessing}
-        >
+      <PacePicker
+        pace={pace}
+        onChange={changePace}
+        note={
+          selectedIds.length > 0
+            ? `${formatCount(selectedIds.length)} tweets will take ${formatDuration(
+                estimateDurationMs(selectedIds.length, preset),
+              )}, less if some are already on Bluesky.`
+            : undefined
+        }
+      />
+
+      <div className="mt-auto grid grid-cols-[auto_minmax(0,1fr)] gap-3 pt-2">
+        <Button variant="outline" size="lg" onClick={() => setCurrentStep(1)}>
           Back
         </Button>
         <Button
-          onClick={async () => {
-            setShareableData({
-              ...shareableData,
-              selectedTweetIds: selectedIds,
-              skippedVideos: skippedVideos,
-            });
-            await tweet_to_bsky(selectedIds);
-          }}
-          className="flex-1"
-          disabled={selectedIds.length === 0 || isProcessing}
+          size="lg"
+          onClick={startImport}
+          disabled={selectedIds.length === 0}
         >
-          {isProcessing ? "Processing..." : "Import to Bluesky"}
+          Start import
         </Button>
       </div>
     </div>

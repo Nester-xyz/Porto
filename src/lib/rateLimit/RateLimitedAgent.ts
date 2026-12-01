@@ -1,16 +1,13 @@
 import { Agent } from "@atproto/api";
 import { OAuthSession } from "@atproto/oauth-client-browser";
-
-type XrpcLikeError = {
-  status?: number;
-  message?: string;
-  headers?: Record<string, string | undefined>;
-};
-
-const asXrpcLikeError = (error: unknown): XrpcLikeError =>
-  typeof error === "object" && error !== null ? (error as XrpcLikeError) : {};
+import { asXrpcLikeError, isNetworkError } from "./errors";
+import { sleep } from "./ImportPacer";
 
 type DidDocService = { type?: unknown; serviceEndpoint?: unknown };
+
+const MAX_NETWORK_RETRIES = 5;
+const MAX_RATE_LIMIT_WAITS = 6;
+const MAX_FALLBACK_RATE_LIMIT_WAIT_MS = 15 * 60 * 1000;
 
 export class RateLimitedAgent {
   public agent: Agent;
@@ -22,45 +19,57 @@ export class RateLimitedAgent {
     this.oauthSession = oauthSession;
   }
 
-  private async handleRateLimit(error: unknown): Promise<void> {
-    const xrpcError = asXrpcLikeError(error);
-    if (xrpcError.status === 429) {
-      this.waitingForRateLimit = true;
-      const resetTime = new Date(
-        Number(xrpcError.headers?.["ratelimit-reset"]) * 1000
-      );
-      const waitTime = resetTime.getTime() - Date.now();
+  private async handleRateLimit(
+    error: unknown,
+    waitIndex: number
+  ): Promise<void> {
+    const headers = asXrpcLikeError(error).headers;
+    // ratelimit-reset is epoch seconds. If it is missing, unparsable or already
+    // past, back off exponentially instead of retrying immediately (the old
+    // code computed NaN here and hammered the PDS).
+    const resetSeconds = Number(headers?.["ratelimit-reset"]);
+    const untilReset = Number.isFinite(resetSeconds)
+      ? resetSeconds * 1000 - Date.now() + 1000
+      : NaN;
+    const waitTime =
+      untilReset > 0
+        ? untilReset
+        : Math.min(60_000 * 2 ** waitIndex, MAX_FALLBACK_RATE_LIMIT_WAIT_MS);
 
-      await new Promise((resolve) => setTimeout(resolve, waitTime));
+    console.warn(
+      `Bluesky rate limit hit; waiting ${Math.ceil(waitTime / 1000)}s before retrying.`
+    );
+    this.waitingForRateLimit = true;
+    try {
+      await sleep(waitTime);
+    } finally {
       this.waitingForRateLimit = false;
-    } else {
-      throw error;
     }
   }
 
   async call<T>(method: () => Promise<T>): Promise<T> {
-    let attempts = 0;
-    while (true) {
+    let networkRetries = 0;
+    let rateLimitWaits = 0;
+    for (;;) {
+      if (this.waitingForRateLimit) {
+        await sleep(1000);
+        continue;
+      }
       try {
-        if (this.waitingForRateLimit) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          continue;
-        }
         return await method();
       } catch (error) {
-        if (++attempts > 5) {
-          throw error;
-        }
-        const xrpcError = asXrpcLikeError(error);
-        if (xrpcError.message?.includes("fetch failed")) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (isNetworkError(error) && networkRetries < MAX_NETWORK_RETRIES) {
+          await sleep(2000 * 2 ** networkRetries++);
           continue;
         }
-        if (xrpcError.status === 429) {
-          await this.handleRateLimit(error);
-        } else {
-          throw error;
+        if (
+          asXrpcLikeError(error).status === 429 &&
+          rateLimitWaits < MAX_RATE_LIMIT_WAITS
+        ) {
+          await this.handleRateLimit(error, rateLimitWaits++);
+          continue;
         }
+        throw error;
       }
     }
   }

@@ -24,6 +24,28 @@ export const OAUTH_LAST_SUB_STORAGE_KEY = "porto.oauth.lastSub";
 let oauthClient: BrowserOAuthClient | null = null;
 let oauthClientKey: string | null = null;
 
+/**
+ * Sign-in can't work in this build or context (a developer setup problem, not
+ * something the user typed). `summary` is for the screen; `message` holds the
+ * technical detail for copying.
+ */
+export class OAuthSetupError extends Error {
+  summary: string;
+
+  constructor(summary: string, detail: string) {
+    super(detail);
+    this.name = "OAuthSetupError";
+    this.summary = summary;
+  }
+}
+
+const extensionIdOf = (redirectUri: string): string =>
+  new URL(redirectUri).hostname.replace(/\.chromiumapp\.org$/, "");
+
+const LOCAL_FIX_HINT =
+  "Fix for local testing: set PORTO_EXTENSION_KEY in .env.local to the Chrome Web Store public key, run npm run build, then load dist/ again (see README). " +
+  "Or set VITE_BSKY_OAUTH_DEV_CLIENT_ID and VITE_BSKY_OAUTH_DEV_REDIRECT_URI for a hosted dev client metadata.";
+
 interface OAuthRuntimeConfig {
   clientId: `https://${string}`;
   redirectUri: `https://${string}`;
@@ -56,8 +78,11 @@ const inferClientUri = (clientId: `https://${string}`): `https://${string}` => {
 };
 
 const getRuntimeRedirectUri = (): `https://${string}` => {
-  if (!chrome?.identity?.getRedirectURL) {
-    throw new Error("Chrome identity API is unavailable in this context.");
+  if (typeof chrome === "undefined" || !chrome.identity?.getRedirectURL) {
+    throw new OAuthSetupError(
+      "Sign-in only works inside the extension. Open Porto from its toolbar icon.",
+      "chrome.identity.getRedirectURL is unavailable in this context (page not running as a Chrome extension, or the identity permission is missing).",
+    );
   }
 
   return ensureHttpsUrl(chrome.identity.getRedirectURL("oauth2"), "Runtime OAuth redirect URI");
@@ -82,9 +107,9 @@ const resolveOAuthRuntimeConfig = (): OAuthRuntimeConfig => {
   }
 
   if (!DEV_OAUTH_CLIENT_ID || !DEV_OAUTH_REDIRECT_URI) {
-    throw new Error(
-      `OAuth redirect mismatch. Runtime redirect is ${runtimeRedirectUri} but production redirect is ${productionRedirectUri}. ` +
-        "For unpacked local testing, set VITE_BSKY_OAUTH_DEV_CLIENT_ID and VITE_BSKY_OAUTH_DEV_REDIRECT_URI."
+    throw new OAuthSetupError(
+      `This build's extension ID (${extensionIdOf(runtimeRedirectUri)}) isn't the one registered with Bluesky (${extensionIdOf(productionRedirectUri)}), so sign-in can't return here. Add PORTO_EXTENSION_KEY to .env.local and rebuild.`,
+      `OAuth redirect mismatch.\nRuntime redirect: ${runtimeRedirectUri}\nRegistered redirect: ${productionRedirectUri}\n${LOCAL_FIX_HINT}`
     );
   }
 
@@ -98,8 +123,9 @@ const resolveOAuthRuntimeConfig = (): OAuthRuntimeConfig => {
   );
 
   if (runtimeRedirectUri !== developmentRedirectUri) {
-    throw new Error(
-      `OAuth redirect mismatch. Runtime redirect is ${runtimeRedirectUri} but VITE_BSKY_OAUTH_DEV_REDIRECT_URI is ${developmentRedirectUri}.`
+    throw new OAuthSetupError(
+      `This build's extension ID (${extensionIdOf(runtimeRedirectUri)}) doesn't match VITE_BSKY_OAUTH_DEV_REDIRECT_URI (${extensionIdOf(developmentRedirectUri)}). Update .env.local and rebuild.`,
+      `OAuth redirect mismatch.\nRuntime redirect: ${runtimeRedirectUri}\nVITE_BSKY_OAUTH_DEV_REDIRECT_URI: ${developmentRedirectUri}\n${LOCAL_FIX_HINT}`
     );
   }
 

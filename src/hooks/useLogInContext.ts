@@ -8,6 +8,7 @@ export const LogInContext = createContext<LogInContextType>({
   signIn: async () => {},
   signOut: async () => {},
   agent: null,
+  profile: null,
 });
 
 export const useLogInContext = () => {

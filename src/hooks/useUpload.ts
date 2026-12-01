@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLogInContext } from "./useLogInContext";
 import { shareableData } from "@/types/render";
 import { cleanTweetText, isPostValid, isQuote } from "@/lib/parse/parse";
@@ -12,9 +12,21 @@ import {
   ExternalEmbed,
   RecordEmbed,
 } from "@/components/utils";
-import { ApiDelay } from "@/lib/constant";
 import { AtpAgent, AppBskyVideoDefs, BlobRef, RichText } from "@atproto/api";
 import { RateLimitedAgent } from "@/lib/rateLimit/RateLimitedAgent";
+import {
+  DAY,
+  ImportAbortedError,
+  ImportPacer,
+  PACE_PRESETS,
+  PaceId,
+  SlotInfo,
+  sleep,
+} from "@/lib/rateLimit/ImportPacer";
+import {
+  describeAccountBlockedError,
+  isAccountBlockedError,
+} from "@/lib/rateLimit/errors";
 
 export const filePassableType = (fileType: string = ""): string => {
   if (fileType === "png") return "image/png";
@@ -29,18 +41,62 @@ type ImportCheckpoint = Record<string, ImportedPostRef>;
 type ReplyRefs = { root: ImportedPostRef; parent: ImportedPostRef };
 type PostRecord = Parameters<RateLimitedAgent["post"]>[0];
 
-const getImportCheckpointKey = (handle: string): string =>
-  `porto:import-checkpoint:${handle || "unknown"}`;
+type ImportRun = {
+  pacer: ImportPacer;
+  signal: AbortSignal;
+};
 
-const loadImportCheckpoint = (handle: string): ImportCheckpoint => {
+/** Why a run ended early: the user paused it, or Porto had to stop. */
+export type StopInfo = {
+  kind: "paused" | "stopped";
+  message: string;
+};
+
+// Stop when this many tweets in a row fail to post. Something is wrong with
+// the account or the connection, and blindly continuing looks like a bot.
+const MAX_CONSECUTIVE_POST_FAILURES = 5;
+const VIDEO_JOB_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_RECONCILE_PAGES = 200;
+
+// The checkpoint is per Bluesky account *and* X archive: the same archive can
+// be imported into a second account without everything being skipped.
+const getImportCheckpointKey = (did: string, xHandle: string): string =>
+  `porto:import-checkpoint:${did}:${xHandle || "unknown"}`;
+
+// Versions up to 1.2.12 keyed the checkpoint by X handle only.
+const getLegacyImportCheckpointKey = (xHandle: string): string =>
+  `porto:import-checkpoint:${xHandle || "unknown"}`;
+
+const parseCheckpoint = (raw: string | null): ImportCheckpoint => {
+  if (!raw) return {};
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(parsed as Record<string, unknown>).filter(
+      (entry): entry is [string, ImportedPostRef] => {
+        const ref = entry[1] as Partial<ImportedPostRef> | null;
+        return typeof ref?.uri === "string" && typeof ref?.cid === "string";
+      },
+    ),
+  );
+};
+
+const loadImportCheckpoint = (
+  did: string,
+  xHandle: string,
+): ImportCheckpoint => {
   try {
-    const rawCheckpoint = localStorage.getItem(getImportCheckpointKey(handle));
-    if (!rawCheckpoint) return {};
+    const current = localStorage.getItem(getImportCheckpointKey(did, xHandle));
+    if (current) return parseCheckpoint(current);
 
-    const parsedCheckpoint = JSON.parse(rawCheckpoint);
-    return parsedCheckpoint && typeof parsedCheckpoint === "object"
-      ? parsedCheckpoint
-      : {};
+    // Migrate a legacy checkpoint, keeping only posts made to this account.
+    const legacy = parseCheckpoint(
+      localStorage.getItem(getLegacyImportCheckpointKey(xHandle)),
+    );
+    const ownPrefix = `at://${did}/`;
+    return Object.fromEntries(
+      Object.entries(legacy).filter(([, ref]) => ref.uri.startsWith(ownPrefix)),
+    );
   } catch (error) {
     console.warn("Unable to read import checkpoint; starting fresh.", error);
     return {};
@@ -48,13 +104,57 @@ const loadImportCheckpoint = (handle: string): ImportCheckpoint => {
 };
 
 const saveImportCheckpoint = (
-  handle: string,
+  did: string,
+  xHandle: string,
   checkpoint: ImportCheckpoint,
 ): void => {
-  localStorage.setItem(
-    getImportCheckpointKey(handle),
-    JSON.stringify(checkpoint),
-  );
+  try {
+    localStorage.setItem(
+      getImportCheckpointKey(did, xHandle),
+      JSON.stringify(checkpoint),
+    );
+  } catch (error) {
+    console.warn("Unable to save import checkpoint:", error);
+  }
+};
+
+/**
+ * Drops checkpoint entries whose Bluesky post no longer exists (deleted by the
+ * user, or lost around a suspension), so those tweets get imported again
+ * instead of silently skipped, and replies don't attach to deleted parents.
+ */
+const reconcileCheckpoint = async (
+  agent: RateLimitedAgent,
+  checkpoint: ImportCheckpoint,
+): Promise<ImportCheckpoint> => {
+  const wanted = new Set(Object.values(checkpoint).map((ref) => ref.uri));
+  if (wanted.size === 0) return checkpoint;
+
+  const found = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_RECONCILE_PAGES; page++) {
+    const { data } = await agent.call(() =>
+      agent.com.atproto.repo.listRecords({
+        repo: agent.did,
+        collection: "app.bsky.feed.post",
+        limit: 100,
+        cursor,
+      }),
+    );
+    for (const record of data.records) {
+      if (wanted.has(record.uri)) found.add(record.uri);
+    }
+    cursor = data.cursor;
+    if (!cursor || data.records.length === 0 || found.size === wanted.size) {
+      // Scanned the whole repo (or found everything): anything missing is gone.
+      return Object.fromEntries(
+        Object.entries(checkpoint).filter(([, ref]) => found.has(ref.uri)),
+      );
+    }
+  }
+  // Repo too large to scan fully: keep unverified entries rather than risk
+  // posting duplicates.
+  return checkpoint;
 };
 
 const countGraphemes = (text: string): number => {
@@ -153,7 +253,20 @@ export const useUpload = ({
   const [currentTweetId, setCurrentTweetId] = useState<string | null>(null);
   const [importedCount, setImportedCount] = useState(0);
   const [skippedExistingCount, setSkippedExistingCount] = useState(0);
+  const [pacingStatus, setPacingStatus] = useState<SlotInfo | null>(null);
+  const [postsLast24h, setPostsLast24h] = useState(0);
+  const [stopInfo, setStopInfo] = useState<StopInfo | null>(null);
+  const [processedCount, setProcessedCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const { fileMap, dateRange, mediaLocation, tweetsLocation } = shareableData;
+
+  const stopImport = () => abortControllerRef.current?.abort();
+
+  const addSkippedVideo = (tweet: Tweet["tweet"]) =>
+    setSkippedVideos((prev) =>
+      prev.some((t) => t.id === tweet.id) ? prev : [...prev, tweet],
+    );
 
   const processMedia = async (
     media: TMedia,
@@ -197,6 +310,7 @@ export const useUpload = ({
     embeddedRecord,
     externalEmbed,
     replyTo,
+    run,
   }: {
     text: string;
     createdAt: string;
@@ -205,6 +319,7 @@ export const useUpload = ({
     embeddedRecord: RecordEmbed | null;
     externalEmbed: ExternalEmbed | null;
     replyTo: ReplyRefs | null;
+    run: ImportRun;
   }): Promise<{ uri: string; cid: string } | null> => {
     if (!agent) return null;
 
@@ -229,11 +344,18 @@ export const useUpload = ({
       postRecord.reply = replyTo;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, ApiDelay));
+    await run.pacer.waitForSlot(run.signal, setPacingStatus);
+    setPacingStatus(null);
     try {
       const recordData = await agent.post(postRecord);
+      run.pacer.recordWrite();
+      setPostsLast24h(run.pacer.countSince(DAY));
       return { uri: recordData.uri, cid: recordData.cid };
-    } catch {
+    } catch (error) {
+      run.pacer.recordAttempt();
+      // A suspended/taken-down account or dead session: stop the whole import.
+      if (isAccountBlockedError(error)) throw error;
+      console.warn("Bluesky rejected a post:", getErrorMessage(error));
       return null;
     }
   };
@@ -247,6 +369,8 @@ export const useUpload = ({
     replyTo: ReplyRefs | null,
     validTweets: Tweet[],
     index: number,
+    run: ImportRun,
+    onRootPosted: (ref: ImportedPostRef) => void,
   ): Promise<boolean> => {
     if (!agent) return false;
 
@@ -262,6 +386,7 @@ export const useUpload = ({
       embeddedRecord,
       externalEmbed,
       replyTo,
+      run,
     });
 
     if (!rootRef) return false;
@@ -270,6 +395,9 @@ export const useUpload = ({
       uri: rootRef.uri,
       cid: rootRef.cid,
     };
+    // Checkpoint as soon as the root exists, so a stop or failure while posting
+    // continuation chunks never leads to a duplicate root on resume.
+    onRootPosted(validTweets[index].bsky);
 
     if (chunks.length <= 1) return true;
 
@@ -286,6 +414,7 @@ export const useUpload = ({
           root: { uri: rootRef.uri, cid: rootRef.cid },
           parent: { uri: parentRef.uri, cid: parentRef.cid },
         },
+        run,
       });
       if (!continuation) return false;
       parentRef = continuation;
@@ -324,15 +453,33 @@ export const useUpload = ({
     return accountJson.username;
   };
 
-  const tweet_to_bsky = async (selectedIds?: string[]) => {
+  const tweet_to_bsky = async (
+    selectedIds: string[] | undefined,
+    pace: PaceId,
+  ) => {
     if (!agent) throw new Error("Agent not found");
     if (!fileMap.size) throw new Error("No files found");
 
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    const run: ImportRun = {
+      pacer: new ImportPacer(agent.did, PACE_PRESETS[pace]),
+      signal: abortController.signal,
+    };
+    // Set when the run ends early; null means it ran to completion.
+    let stopped: StopInfo | null = null;
+    let consecutivePostFailures = 0;
+
     setIsProcessing(true);
     setProgress(0);
+    setProcessedCount(0);
+    setTotalCount(selectedIds?.length ?? 0);
     setCurrentTweetId(null);
     setImportedCount(0);
     setSkippedExistingCount(0);
+    setPacingStatus(null);
+    setStopInfo(null);
+    setPostsLast24h(run.pacer.countSince(DAY));
 
     try {
       const tweetsFile = fileMap.get(tweetsLocation!);
@@ -344,19 +491,39 @@ export const useUpload = ({
         dateRange,
       );
 
-      const filteredTweets = selectedIds
-        ? validTweets.filter((t) => selectedIds.includes(t.tweet.id))
+      const selectedSet = selectedIds ? new Set(selectedIds) : null;
+      const filteredTweets = selectedSet
+        ? validTweets.filter((t) => selectedSet.has(t.tweet.id))
         : validTweets;
+      setTotalCount(filteredTweets.length);
 
       const handle = await getXHandle();
-      const importCheckpoint = loadImportCheckpoint(handle);
+      let importCheckpoint = loadImportCheckpoint(agent.did, handle);
+      try {
+        const reconciled = await reconcileCheckpoint(agent, importCheckpoint);
+        const dropped =
+          Object.keys(importCheckpoint).length -
+          Object.keys(reconciled).length;
+        if (dropped > 0) {
+          console.info(
+            `${dropped} previously imported post(s) no longer exist on Bluesky; they will be imported again.`,
+          );
+        }
+        importCheckpoint = reconciled;
+      } catch (error) {
+        if (isAccountBlockedError(error)) throw error;
+        console.warn("Unable to verify import checkpoint:", error);
+      }
+      saveImportCheckpoint(agent.did, handle, importCheckpoint);
 
       const twitterHandles = [handle.length !== 0 ? handle : "whoisanku"];
       let videoUploadLimits: { canUpload?: boolean } | null = null;
 
       for (const [index, { tweet }] of filteredTweets.entries()) {
         try {
+          if (run.signal.aborted) throw new ImportAbortedError();
           setProgress(Math.round((index / filteredTweets.length) * 100));
+          setProcessedCount(index);
           setCurrentTweetId(tweet.id);
 
           const checkpointedPost = importCheckpoint[tweet.id];
@@ -396,7 +563,7 @@ export const useUpload = ({
               localStorage.getItem("emailConfirmed") === "true";
 
             if (!isEmailConfirmed) {
-              setSkippedVideos((prev) => [...prev, tweet]);
+              addSkippedVideo(tweet);
             } else {
               // Respect current upload limits (daily quotas, policy restrictions, etc).
               if (!videoUploadLimits) {
@@ -423,7 +590,7 @@ export const useUpload = ({
               }
 
               if (videoUploadLimits?.canUpload === false) {
-                setSkippedVideos((prev) => [...prev, tweet]);
+                addSkippedVideo(tweet);
                 continue;
               }
 
@@ -528,6 +695,9 @@ export const useUpload = ({
                     service: "https://video.bsky.app",
                   });
 
+                  // A failed job never gets a blob; without these exits this
+                  // polled once a second forever.
+                  const pollStartedAt = Date.now();
                   while (!blob) {
                     const { data: status } =
                       await videoAgent.app.bsky.video.getJobStatus({
@@ -536,8 +706,22 @@ export const useUpload = ({
 
                     if (status.jobStatus.blob) {
                       blob = status.jobStatus.blob;
+                      break;
                     }
-                    await new Promise((resolve) => setTimeout(resolve, 1000));
+                    if (status.jobStatus.state === "JOB_STATE_FAILED") {
+                      throw new Error(
+                        `Video processing failed: ${
+                          status.jobStatus.error ??
+                          status.jobStatus.message ??
+                          status.jobStatus.failureCode ??
+                          "unknown error"
+                        }`,
+                      );
+                    }
+                    if (Date.now() - pollStartedAt > VIDEO_JOB_TIMEOUT_MS) {
+                      throw new Error("Timed out waiting for video processing");
+                    }
+                    await sleep(2000, run.signal);
                   }
 
                   embeddedVideo = blob;
@@ -685,6 +869,7 @@ export const useUpload = ({
             }
           }
 
+          let rootPosted = false;
           const didImport = await createPostRecord(
             tweet,
             embeddedImage,
@@ -694,29 +879,75 @@ export const useUpload = ({
             replyTo,
             filteredTweets,
             index,
+            run,
+            (ref) => {
+              rootPosted = true;
+              importCheckpoint[tweet.id] = ref;
+              saveImportCheckpoint(agent.did, handle, importCheckpoint);
+              setImportedCount((count) => count + 1);
+            },
           );
 
-          const importedPost = filteredTweets[index].bsky;
-          if (didImport && importedPost) {
-            importCheckpoint[tweet.id] = importedPost;
-            saveImportCheckpoint(handle, importCheckpoint);
-            setImportedCount((count) => count + 1);
-            console.info(`Imported tweet ${tweet.id}`, importedPost);
+          if (didImport) {
+            consecutivePostFailures = 0;
+            console.info(
+              `Imported tweet ${tweet.id}`,
+              filteredTweets[index].bsky,
+            );
           } else {
             console.warn(
-              `Tweet ${tweet.id} did not return a Bluesky post ref.`,
+              rootPosted
+                ? `Tweet ${tweet.id} was imported, but part of its long text failed to post.`
+                : `Tweet ${tweet.id} did not return a Bluesky post ref.`,
             );
+            if (++consecutivePostFailures >= MAX_CONSECUTIVE_POST_FAILURES) {
+              stopped = {
+                kind: "stopped",
+                message: `${MAX_CONSECUTIVE_POST_FAILURES} posts in a row failed, so Porto stopped. Bluesky may be limiting this account. Check it in the Bluesky app, then resume; tweets already posted are skipped.`,
+              };
+              break;
+            }
           }
         } catch (error) {
+          if (error instanceof ImportAbortedError) {
+            stopped = {
+              kind: "paused",
+              message:
+                "Your place is saved. Resume when you're ready; tweets already posted are skipped.",
+            };
+            break;
+          }
+          if (isAccountBlockedError(error)) {
+            stopped = {
+              kind: "stopped",
+              message: `${describeAccountBlockedError(error)} Porto stopped so it doesn't keep sending requests. Once the account is restored, resume; tweets already posted are skipped.`,
+            };
+            break;
+          }
           console.error(`Error processing tweet ${tweet.id}:`, error);
         }
       }
     } catch (error) {
       console.error("Error during import:", error);
+      stopped = {
+        kind: "stopped",
+        message: isAccountBlockedError(error)
+          ? describeAccountBlockedError(error)
+          : `Import failed: ${getErrorMessage(error)}`,
+      };
     } finally {
+      abortControllerRef.current = null;
       setIsProcessing(false);
       setCurrentTweetId(null);
-      setProgress(100);
+      setPacingStatus(null);
+      setPostsLast24h(run.pacer.countSince(DAY));
+      // Only report completion when the run actually finished; a stopped run
+      // stays on this step so it can be resumed.
+      if (stopped) {
+        setStopInfo(stopped);
+      } else {
+        setProgress(100);
+      }
     }
   };
 
@@ -724,9 +955,15 @@ export const useUpload = ({
     isProcessing,
     progress,
     tweet_to_bsky,
+    stopImport,
+    stopInfo,
+    pacingStatus,
+    postsLast24h,
     skippedVideos,
     currentTweetId,
     importedCount,
     skippedExistingCount,
+    processedCount,
+    totalCount,
   };
 };

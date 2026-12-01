@@ -31,7 +31,19 @@ Use this checklist when setting up or updating OAuth:
 6. Verify the metadata endpoint after deployment:
    - `curl -i https://nester-xyz.github.io/Porto/oauth-client-metadata.json`
    - Expect `HTTP/2 200` and `Content-Type: application/json`.
-7. For local unpacked extension testing, use a dev OAuth profile:
+7. For local unpacked extension testing, pin the build to the store extension ID
+   (simplest; nothing to host):
+   - In the Chrome Web Store Developer Dashboard open Porto, then Package, then
+     "View public key", and copy the key.
+   - Put it in your local `.env.local` (gitignored):
+     `PORTO_EXTENSION_KEY=<public key>`
+   - Run `npm run build`. The build writes the key into `dist/manifest.json`
+     only (CI never has it, so release zips are unchanged) and prints the
+     resulting extension ID, which must be `ckilhjdflnaakopknngigiggfpnjaaop`.
+   - Remove any old unpacked Porto in `chrome://extensions`, disable the
+     store-installed Porto (two extensions can't share an ID), then
+     "Load unpacked" the `dist/` folder.
+8. Alternatively, use a separate dev OAuth profile:
    - Host a dev metadata JSON at your own HTTPS URL.
    - Keep that JSON `client_id` exactly equal to the hosted URL.
    - Keep `redirect_uris` equal to your unpacked extension callback from
@@ -42,6 +54,7 @@ Use this checklist when setting up or updating OAuth:
 
 Optional build-time OAuth overrides:
 
+- `PORTO_EXTENSION_KEY` (local builds only, see step 7)
 - `VITE_BSKY_OAUTH_CLIENT_ID`
 - `VITE_BSKY_OAUTH_REDIRECT_URI`
 - `VITE_BSKY_OAUTH_DEV_CLIENT_ID`

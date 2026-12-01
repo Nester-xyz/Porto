@@ -5,37 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon512.png" />
     <title>Welcome to Porto</title>
+    <script src="/theme-init.js"></script>
     <style>
-      /* ── Design tokens aligned with shadcn/ui index.css ── */
+      /* Porto "Transit" theme, kept in step with src/index.css. */
       :root {
-        --background: 0 0% 100%;
-        --foreground: 224 71.4% 4.1%;
-        --card: 0 0% 100%;
-        --card-foreground: 224 71.4% 4.1%;
-        --primary: 220.9 39.3% 11%;
-        --primary-foreground: 210 20% 98%;
-        --secondary: 220 14.3% 95.9%;
-        --secondary-foreground: 220.9 39.3% 11%;
-        --muted-foreground: 220 8.9% 46.1%;
-        --border: 220 13% 91%;
-        --ring: 224 71.4% 4.1%;
-        --radius: 0.5rem;
+        --background: #ffffff;
+        --foreground: #0e1116;
+        --muted-foreground: #4a5260;
+        --primary: #0a5cff;
+        --primary-hover: #0a52e6;
+        --secondary: #f1f3f6;
+        --secondary-hover: #e3e7ec;
+        --border: #d9dde3;
+        --track: #e6e9ee;
+        --ring: #0a5cff;
       }
 
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --background: 224 71.4% 4.1%;
-          --foreground: 210 20% 98%;
-          --card: 224 71.4% 4.1%;
-          --card-foreground: 210 20% 98%;
-          --primary: 210 20% 98%;
-          --primary-foreground: 220.9 39.3% 11%;
-          --secondary: 215 27.9% 16.9%;
-          --secondary-foreground: 210 20% 98%;
-          --muted-foreground: 217.9 10.6% 64.9%;
-          --border: 215 27.9% 16.9%;
-          --ring: 216 12.2% 83.9%;
-        }
+      :root.dark {
+        --background: #0e1116;
+        --foreground: #f2f4f7;
+        --muted-foreground: #9aa3b0;
+        --primary: #0a5cff;
+        --primary-hover: #2a72ff;
+        --secondary: #1d232c;
+        --secondary-hover: #2a313c;
+        --border: #2a313c;
+        --track: #2a313c;
+        --ring: #7aa7ff;
       }
 
       * {
@@ -46,118 +42,105 @@
 
       body {
         min-height: 100vh;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: hsl(var(--background));
-        color: hsl(var(--foreground));
+        font-family: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+        font-size: 16px;
+        line-height: 1.5;
+        background: var(--background);
+        color: var(--foreground);
         display: grid;
         place-items: center;
-        padding: 24px;
+        padding: 32px max(5vw, 16px);
         -webkit-font-smoothing: antialiased;
       }
 
-      /* ── Card — matches card.tsx (rounded-xl border shadow) ── */
-      .card {
-        width: min(480px, 100%);
-        background: hsl(var(--card));
-        color: hsl(var(--card-foreground));
-        border: 1px solid hsl(var(--border));
-        border-radius: 12px;
-        box-shadow:
-          0 1px 3px 0 rgba(0, 0, 0, 0.06),
-          0 1px 2px -1px rgba(0, 0, 0, 0.06);
-        overflow: hidden;
-        animation: card-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-      }
-
-      @keyframes card-up {
-        from {
-          opacity: 0;
-          transform: translateY(16px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
-
-      /* ── Header with icon ── */
-      .card-header {
+      main {
+        width: min(460px, 100%);
         display: flex;
         flex-direction: column;
-        align-items: center;
-        gap: 16px;
-        padding: 32px 24px 0;
+        gap: 28px;
       }
 
-      .logo {
-        width: 56px;
-        height: 56px;
-        border-radius: 14px;
-        box-shadow:
-          0 1px 3px rgba(0, 0, 0, 0.08),
-          0 4px 12px rgba(0, 0, 0, 0.05);
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
       }
 
       h1 {
-        font-size: 22px;
-        font-weight: 700;
+        font-size: 34px;
+        line-height: 1.08;
+        font-weight: 800;
         letter-spacing: -0.02em;
-        text-align: center;
       }
 
-      /* ── Content ── */
-      .card-content {
-        padding: 20px 24px 24px;
+      .lede {
+        margin-top: 8px;
+        color: var(--muted-foreground);
       }
 
-      .subtitle {
-        font-size: 14px;
-        color: hsl(var(--muted-foreground));
-        line-height: 1.6;
-        text-align: center;
-        margin-bottom: 20px;
-      }
-
-      /* ── Steps list ── */
-      .steps {
+      /* The three steps as stations on one vertical route. */
+      .route {
         list-style: none;
+        position: relative;
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        margin-bottom: 24px;
+        gap: 22px;
       }
 
-      .step {
-        display: flex;
-        align-items: flex-start;
-        gap: 12px;
-        font-size: 13.5px;
-        line-height: 1.5;
-        color: hsl(var(--card-foreground));
+      /* The line runs from the first station and ends at the last: each stop
+         draws the segment down to the next station's centre (22px gap). */
+      .stop:not(:last-child)::before {
+        content: "";
+        position: absolute;
+        left: 11px;
+        top: 14px;
+        height: calc(100% + 22px);
+        width: 6px;
+        background: var(--primary);
       }
 
-      .step-number {
-        flex-shrink: 0;
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-        background: hsl(var(--secondary));
-        color: hsl(var(--secondary-foreground));
-        font-size: 12px;
-        font-weight: 600;
+      .stop {
+        position: relative;
         display: grid;
-        place-items: center;
+        grid-template-columns: 28px minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
       }
 
-      .step-text {
-        padding-top: 2px;
+      .station {
+        position: relative;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--background);
+        border: 5px solid var(--primary);
       }
 
-      /* ── Buttons — matches button.tsx variants ── */
+      /* You are here: solid blue with a white centre. */
+      .stop:first-child .station {
+        border: 0;
+        background: radial-gradient(circle, #ffffff 0 4.5px, var(--primary) 5px);
+      }
+
+      .stop strong {
+        display: block;
+        font-size: 17px;
+        font-weight: 800;
+        line-height: 28px;
+      }
+
+      .stop span {
+        display: block;
+        color: var(--muted-foreground);
+      }
+
       .actions {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
       }
 
       .btn {
@@ -165,123 +148,117 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        height: 40px;
-        border-radius: var(--radius);
-        font-size: 14px;
-        font-weight: 500;
+        height: 52px;
+        padding: 0 24px;
+        border: 0;
+        border-radius: 26px;
+        font: inherit;
+        font-size: 17px;
+        font-weight: 800;
         cursor: pointer;
-        border: none;
-        transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
-        text-decoration: none;
-      }
-
-      .btn:active {
-        transform: scale(0.98);
+        transition: background 0.15s ease;
       }
 
       .btn:focus-visible {
-        outline: 2px solid hsl(var(--ring));
+        outline: 2px solid var(--ring);
         outline-offset: 2px;
       }
 
-      /* Primary — bg-primary text-primary-foreground shadow hover:bg-primary/90 */
       .btn-primary {
-        background: hsl(var(--primary));
-        color: hsl(var(--primary-foreground));
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        background: var(--primary);
+        color: #ffffff;
       }
 
       .btn-primary:hover {
-        background: hsl(var(--primary) / 0.9);
+        background: var(--primary-hover);
       }
 
-      /* Secondary — bg-secondary text-secondary-foreground hover:bg-secondary/80 */
       .btn-secondary {
-        background: hsl(var(--secondary));
-        color: hsl(var(--secondary-foreground));
+        background: var(--secondary);
+        color: var(--foreground);
       }
 
       .btn-secondary:hover {
-        background: hsl(var(--secondary) / 0.8);
+        background: var(--secondary-hover);
       }
 
-      /* ── Responsive ── */
-      @media (max-width: 480px) {
-        .card-header {
-          padding: 24px 20px 0;
-        }
-        .card-content {
-          padding: 16px 20px 20px;
+      @media (max-width: 420px) {
+        .actions {
+          grid-template-columns: 1fr;
         }
       }
     </style>
   </head>
   <body>
-    <main class="card">
-      <div class="card-header">
-        <img class="logo" src="icon.png" alt="Porto logo" />
-        <h1>Welcome to Porto</h1>
+    <main>
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="14" r="14" fill="#0a5cff" />
+          <path
+            d="M8 14h11M15 9.5l4.5 4.5-4.5 4.5"
+            stroke="#ffffff"
+            stroke-width="2.6"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        Porto
       </div>
 
-      <div class="card-content">
-        <p class="subtitle">
-          Porto now uses Bluesky OAuth for a safer sign-in flow. You will no
-          longer need to paste an app password.
+      <div>
+        <h1>Welcome to Porto</h1>
+        <p class="lede">
+          Move your tweets from your X archive to Bluesky. You sign in on
+          Bluesky's own page, so there's no password or app password to paste.
         </p>
+      </div>
 
-        <ol class="steps">
-          <li class="step">
-            <span class="step-number">1</span>
-            <span class="step-text"
-              >Click the extension icon any time to open Porto.</span
+      <ol class="route">
+        <li class="stop">
+          <span class="station" aria-hidden="true"></span>
+          <div>
+            <strong>Open Porto</strong>
+            <span>Click the Porto icon in your toolbar any time.</span>
+          </div>
+        </li>
+        <li class="stop">
+          <span class="station" aria-hidden="true"></span>
+          <div>
+            <strong>Sign in with Bluesky</strong>
+            <span>Enter your handle and approve Porto on Bluesky's page.</span>
+          </div>
+        </li>
+        <li class="stop">
+          <span class="station" aria-hidden="true"></span>
+          <div>
+            <strong>Import your archive</strong>
+            <span
+              >Pick the folder you unzipped from X, choose your tweets and a
+              pace.</span
             >
-          </li>
-          <li class="step">
-            <span class="step-number">2</span>
-            <span class="step-text"
-              >Sign in with your Bluesky handle in the OAuth window.</span
-            >
-          </li>
-          <li class="step">
-            <span class="step-number">3</span>
-            <span class="step-text"
-              >Import tweets from your X archive as before.</span
-            >
-          </li>
-        </ol>
+          </div>
+        </li>
+      </ol>
 
-        <div class="actions">
-          <button id="open-porto" class="btn btn-primary">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M15 3h6v6" />
-              <path d="M10 14 21 3" />
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-            </svg>
-            Open Porto
-          </button>
-          <button id="close-tab" class="btn btn-secondary">Close Tab</button>
-        </div>
+      <div class="actions">
+        <button id="open-porto" class="btn btn-primary" type="button">
+          Open Porto
+        </button>
+        <button id="close-tab" class="btn btn-secondary" type="button">
+          Close tab
+        </button>
       </div>
     </main>
 
     <script type="module">
-      const openPortoButton = document.getElementById("open-porto");
-      const closeButton = document.getElementById("close-tab");
+      import "@fontsource-variable/figtree";
 
-      openPortoButton?.addEventListener("click", () => {
+      document.getElementById("open-porto")?.addEventListener("click", () => {
         window.location.href = chrome.runtime.getURL("index.html");
       });
 
-      closeButton?.addEventListener("click", () => {
+      document.getElementById("close-tab")?.addEventListener("click", () => {
         window.close();
       });
     </script>
