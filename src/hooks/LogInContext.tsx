@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Agent } from "@atproto/api";
 import { OAuthSession } from "@atproto/oauth-client-browser";
-import { LogInContextType } from "../types/login.type";
 import { RateLimitedAgent } from "@/lib/rateLimit/RateLimitedAgent";
+import { LogInContext } from "./useLogInContext";
 import {
   OAUTH_LAST_SUB_STORAGE_KEY,
   restoreOAuthSession,
@@ -30,15 +30,6 @@ const buildRateLimitedAgent = async (
   }
   return new RateLimitedAgent(baseAgent, oauthSession);
 };
-
-export const LogInContext = createContext<LogInContextType>({
-  loggedIn: false,
-  isLoading: true,
-  setLoggedIn: () => {},
-  signIn: async () => {},
-  signOut: async () => {},
-  agent: null,
-});
 
 export const LogInProvider = ({ children }: { children: React.ReactNode }) => {
   const [loggedIn, setLoggedIn] = useState<boolean>(false);
@@ -127,12 +118,4 @@ export const LogInProvider = ({ children }: { children: React.ReactNode }) => {
       {children}
     </LogInContext.Provider>
   );
-};
-
-export const useLogInContext = () => {
-  const context = useContext(LogInContext);
-  if (!context) {
-    throw new Error("useLogInContext must be used within a LogInProvider");
-  }
-  return context;
 };

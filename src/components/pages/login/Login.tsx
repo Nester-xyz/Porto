@@ -1,6 +1,6 @@
 import { useState } from "react";
 import LoginForm from "./loginForm";
-import { useLogInContext } from "@/hooks/LogInContext";
+import { useLogInContext } from "@/hooks/useLogInContext";
 import Home from "../Home/home";
 
 const Login = () => {

@@ -42,7 +42,7 @@ const LoginForm = ({ onLogin, error, isLoading }: LoginFormProps) => {
                 id="error"
                 className="mt-1 text-sm border rounded-md p-2 flex gap-2 bg-red-100 border-red-400 text-red-600 dark:bg-red-900 dark:border-red-700 dark:text-red-100"
               >
-                <CgDanger className="flex-shrink-0 mt-1" />
+                <CgDanger className="shrink-0 mt-1" />
                 <span>{error}</span>
               </div>
             )}

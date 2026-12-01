@@ -1,29 +1,31 @@
 import imageCompression from "browser-image-compression";
 import { parse } from "node-html-parser";
-import { AppBskyActorProfile, BlobRef } from "@atproto/api";
-import { TEmbeddedImage, Tweet } from "@/types/tweets";
+import { Agent, AppBskyActorProfile, BlobRef } from "@atproto/api";
+import { Entities, TEmbeddedImage, Tweet } from "@/types/tweets";
 import { TDateRange, TFileState } from "@/types/render";
-import he from "he";
+import { decode as decodeHtml } from "he";
 import URI from "urijs";
 import { RateLimitedAgent } from "@/lib/rateLimit/RateLimitedAgent";
 // Bluesky image blob maxSize is 1,000,000 bytes (eg, embed thumbs, avatar, banner).
 const MAX_FILE_SIZE = 1_000_000;
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
 
-interface Thumb {
-  $type: "none" | "blob";
-  ref: string;
-  mimeType: string;
-  size: number;
-}
+export type ExternalEmbed = {
+  $type: "app.bsky.embed.external";
+  external: {
+    uri: string;
+    title: string;
+    description: string;
+    thumb?: BlobRef;
+  };
+};
 
-interface EmbedCard {
-  uri: string;
-  title: string;
-  description: string;
-  thumb: Thumb;
-}
+export type RecordEmbed = {
+  $type: "app.bsky.embed.record";
+  record: { uri: string; cid: string };
+};
+
+export const getErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 interface ProfileData {
   profile: {
@@ -66,7 +68,7 @@ export const parseTweetsFile = (content: string): Tweet[] => {
         .replace(/;$/, "");
       return JSON.parse(jsonContent);
     } catch (error) {
-      throw new Error(`Failed to parse tweets file: ${error}`);
+      throw new Error(`Failed to parse tweets file: ${error}`, { cause: error });
     }
   }
 };
@@ -145,7 +147,7 @@ export async function cleanTweetText(tweetFullText: string): Promise<string> {
     return cleanedText;
   }
 
-  newText = he.decode(newText);
+  newText = decodeHtml(newText);
   return removeTcoLinks(newText);
 }
 
@@ -254,8 +256,6 @@ export const importXProfileToBsky = async (
     if (!profileFile) {
       // return;
     }
-    if (!accountFile) {
-    }
     // If account.js found do this
     const accountContent = await accountFile!.text();
     let accountJson;
@@ -268,7 +268,7 @@ export const importXProfileToBsky = async (
       accountJson = accountArray[0].account; // Access the first account object
     } catch (e) {
       console.error("Failed to parse profile data:", e);
-      throw new Error("Failed to parse profile data from file");
+      throw new Error("Failed to parse profile data from file", { cause: e });
     }
 
     // if profile.js found do this
@@ -340,10 +340,10 @@ export const importXProfileToBsky = async (
 
 export function getMergeEmbed(
   images: TEmbeddedImage[] = [],
-  embeddedVideo: {} | null = null,
-  record: {} | null = null,
-): {} | null {
-  let mediaEmbed: any = null;
+  embeddedVideo: object | null = null,
+  record: object | null = null,
+): Record<string, unknown> | null {
+  let mediaEmbed: Record<string, unknown> | null = null;
 
   if (images.length > 0) {
     mediaEmbed = {
@@ -409,83 +409,11 @@ export async function recompressImageIfNeeded(
     return file; // Return original file on error
   }
 }
-async function fetchOembed(url: string): Promise<any> {
-  // 1. Discover oEmbed endpoint from the URL's HTML
-  const endpointUrl = await discoverOEmbedEndpointFromHTML(url);
-  if (endpointUrl) {
-    // 2. Fetch data from the discovered oEmbed endpoint
-    const oembedData = await fetchOEmbedFromDiscoveredEndpoint(
-      endpointUrl,
-      url,
-    );
-    if (oembedData) {
-      return oembedData;
-    }
-  }
-  return null;
-}
-
-async function discoverOEmbedEndpointFromHTML(
-  url: string,
-): Promise<string | null> {
-  try {
-    const response = await fetch(url, {
-      headers: {
-        "User-Agent": USER_AGENT,
-      },
-    });
-    if (!response.ok) {
-      console.warn(
-        `Failed to fetch HTML for oEmbed discovery: ${response.status}`,
-      );
-      return null;
-    }
-    const html = await response.text();
-    const root = parse(html);
-
-    // Look for <link type="application/json+oembed" href="...">
-    const linkTag = root.querySelector('link[type="application/json+oembed"]');
-    if (linkTag) {
-      const href = linkTag.getAttribute("href");
-      if (href) {
-        // Construct absolute URL if the href is relative
-        return new URL(href, url).href;
-      }
-    }
-  } catch (error) {
-    console.warn(`Error discovering oEmbed endpoint: ${error}`);
-  }
-  return null;
-}
-async function fetchOEmbedFromDiscoveredEndpoint(
-  endpoint: string,
-  originalUrl: string,
-): Promise<any | null> {
-  try {
-    // Append format and url parameters to the endpoint URL
-    const requestUrl = new URL(endpoint);
-    requestUrl.searchParams.append("format", "json");
-    requestUrl.searchParams.append("url", originalUrl);
-
-    const response = await fetch(requestUrl.toString(), {
-      headers: {
-        "User-Agent": USER_AGENT,
-      },
-    });
-
-    if (response.ok) {
-      return await response.json();
-    }
-  } catch (error) {
-    console.warn(`Error fetching from oEmbed endpoint: ${error}`);
-  }
-  return null;
-}
 
 export const fetchEmbedUrlCard = async (
   url: string,
-  agent: any,
-): Promise<any> => {
+  agent: Pick<Agent, "uploadBlob"> | null | undefined,
+): Promise<ExternalEmbed | null> => {
   const clampGraphemes = (input: string, max: number): string => {
     const chars = Array.from(input);
     if (chars.length <= max) return input;
@@ -538,23 +466,24 @@ export const fetchEmbedUrlCard = async (
       const bgA = `hsl(${hue} 70% 30%)`;
       const bgB = `hsl(${(hue + 35) % 360} 70% 18%)`;
 
-      const hasOffscreen =
-        typeof OffscreenCanvas !== "undefined" &&
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        typeof (OffscreenCanvas as any) === "function";
-
-      const canvas: any = hasOffscreen
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          new (OffscreenCanvas as any)(width, height)
-        : typeof document !== "undefined"
+      const offscreenCanvas =
+        typeof OffscreenCanvas === "function"
+          ? new OffscreenCanvas(width, height)
+          : null;
+      const htmlCanvas =
+        !offscreenCanvas && typeof document !== "undefined"
           ? document.createElement("canvas")
           : null;
 
-      if (!canvas) return undefined;
-      canvas.width = width;
-      canvas.height = height;
+      if (!offscreenCanvas && !htmlCanvas) return undefined;
+      if (htmlCanvas) {
+        htmlCanvas.width = width;
+        htmlCanvas.height = height;
+      }
 
-      const ctx: CanvasRenderingContext2D | null = canvas.getContext("2d");
+      const ctx = offscreenCanvas
+        ? offscreenCanvas.getContext("2d")
+        : (htmlCanvas?.getContext("2d") ?? null);
       if (!ctx) return undefined;
 
       const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -613,23 +542,17 @@ export const fetchEmbedUrlCard = async (
 
       const blob: Blob | null = await (async () => {
         // OffscreenCanvas has convertToBlob().
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if (typeof (canvas as any).convertToBlob === "function") {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          return await (canvas as any).convertToBlob({
+        if (offscreenCanvas) {
+          return await offscreenCanvas.convertToBlob({
             type: "image/jpeg",
             quality: 0.86,
           });
         }
 
         // HTMLCanvasElement has toBlob().
-        if (typeof (canvas as HTMLCanvasElement).toBlob === "function") {
+        if (htmlCanvas) {
           return await new Promise<Blob | null>((resolve) =>
-            (canvas as HTMLCanvasElement).toBlob(
-              (b) => resolve(b),
-              "image/jpeg",
-              0.86,
-            ),
+            htmlCanvas.toBlob((b) => resolve(b), "image/jpeg", 0.86),
           );
         }
         return null;
@@ -745,7 +668,7 @@ export const fetchEmbedUrlCard = async (
     const baseExternalEmbed = (params: {
       title: string;
       description: string;
-    }) => ({
+    }): ExternalEmbed => ({
       $type: "app.bsky.embed.external",
       external: {
         uri: url,
@@ -786,7 +709,7 @@ export const fetchEmbedUrlCard = async (
       const imageUrl =
         typeof data?.thumbnail_url === "string" ? data.thumbnail_url : null;
 
-      const externalEmbed: any = baseExternalEmbed({ title, description });
+      const externalEmbed = baseExternalEmbed({ title, description });
 
       // Try provider thumbnail first, then fall back to generated thumb.
       if (imageUrl) {
@@ -902,7 +825,7 @@ export const fetchEmbedUrlCard = async (
       ddgFavicon,
     ]);
 
-    const externalEmbed: any = baseExternalEmbed({ title, description });
+    const externalEmbed = baseExternalEmbed({ title, description });
 
     for (const candidate of allCandidates.slice(0, 10)) {
       const thumb = await uploadThumb(candidate, { useProxy: true });
@@ -930,8 +853,8 @@ export const fetchEmbedUrlCard = async (
     }
 
     return externalEmbed;
-  } catch (error: any) {
-    console.warn(`Error fetching embed URL card: ${error.message}`);
+  } catch (error) {
+    console.warn(`Error fetching embed URL card: ${getErrorMessage(error)}`);
     // Fallback: still return a minimal embed instead of dropping it entirely.
     try {
       const parsedUrl = new URL(url);
@@ -951,7 +874,7 @@ export const fetchEmbedUrlCard = async (
 
 export function checkPastHandles(
   twitterHandles: string[],
-  url: string,
+  url: string | undefined,
 ): boolean {
   if (!url) return false;
 
@@ -966,21 +889,24 @@ export function checkPastHandles(
 
 export const getEmbeddedUrlAndRecord = (
   twitterHandles: string[],
-  urls: any[],
-  tweets: Array<{ tweet: Record<string, string>; bsky?: any }>,
-) => {
+  urls: NonNullable<Entities["urls"]>,
+  tweets: Tweet[],
+): {
+  embeddedUrl: { uri: string | undefined } | null;
+  embeddedRecord: RecordEmbed | null;
+} => {
   if (!urls || urls.length === 0)
     return { embeddedUrl: null, embeddedRecord: null };
 
   const firstUrl = urls[0].expanded_url;
 
-  if (checkPastHandles(twitterHandles, firstUrl)) {
+  if (firstUrl && checkPastHandles(twitterHandles, firstUrl)) {
     const statusId = firstUrl.split("/").pop();
     const existingTweet = tweets.find(
       ({ tweet, bsky }) => tweet.id_str === statusId && bsky,
     );
 
-    if (existingTweet) {
+    if (existingTweet?.bsky) {
       const { uri, cid } = existingTweet.bsky;
       return {
         embeddedUrl: null,

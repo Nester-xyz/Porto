@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLogInContext } from "./LogInContext";
+import { useLogInContext } from "./useLogInContext";
 import { shareableData } from "@/types/render";
 import { cleanTweetText, isPostValid, isQuote } from "@/lib/parse/parse";
 import { TMedia, TEmbeddedImage, Tweet, VideoVariant } from "@/types/tweets";
@@ -8,9 +8,13 @@ import {
   getMergeEmbed,
   fetchEmbedUrlCard,
   getEmbeddedUrlAndRecord,
+  getErrorMessage,
+  ExternalEmbed,
+  RecordEmbed,
 } from "@/components/utils";
 import { ApiDelay } from "@/lib/constant";
 import { AtpAgent, AppBskyVideoDefs, BlobRef, RichText } from "@atproto/api";
+import { RateLimitedAgent } from "@/lib/rateLimit/RateLimitedAgent";
 
 export const filePassableType = (fileType: string = ""): string => {
   if (fileType === "png") return "image/png";
@@ -22,6 +26,8 @@ const MAX_POST_GRAPHEMES = 300;
 
 type ImportedPostRef = { uri: string; cid: string };
 type ImportCheckpoint = Record<string, ImportedPostRef>;
+type ReplyRefs = { root: ImportedPostRef; parent: ImportedPostRef };
+type PostRecord = Parameters<RateLimitedAgent["post"]>[0];
 
 const getImportCheckpointKey = (handle: string): string =>
   `porto:import-checkpoint:${handle || "unknown"}`;
@@ -195,17 +201,17 @@ export const useUpload = ({
     text: string;
     createdAt: string;
     embeddedImage: TEmbeddedImage[];
-    embeddedVideo: any;
-    embeddedRecord: any;
-    externalEmbed: any;
-    replyTo: any;
+    embeddedVideo: BlobRef | null | undefined;
+    embeddedRecord: RecordEmbed | null;
+    externalEmbed: ExternalEmbed | null;
+    replyTo: ReplyRefs | null;
   }): Promise<{ uri: string; cid: string } | null> => {
     if (!agent) return null;
 
     const rt = new RichText({ text });
     await rt.detectFacets(agent!.agent);
 
-    const postRecord: any = {
+    const postRecord: PostRecord = {
       $type: "app.bsky.feed.post",
       text: rt.text,
       facets: rt.facets,
@@ -214,7 +220,7 @@ export const useUpload = ({
 
     const embed = getMergeEmbed(embeddedImage, embeddedVideo, embeddedRecord);
     if (embed && Object.keys(embed).length > 0) {
-      postRecord.embed = embed;
+      postRecord.embed = embed as PostRecord["embed"];
     } else if (externalEmbed) {
       postRecord.embed = externalEmbed;
     }
@@ -235,11 +241,11 @@ export const useUpload = ({
   const createPostRecord = async (
     tweet: Tweet["tweet"],
     embeddedImage: TEmbeddedImage[],
-    embeddedVideo: any,
-    embeddedRecord: any,
-    externalEmbed: any,
-    replyTo: any,
-    validTweets: any,
+    embeddedVideo: BlobRef | null | undefined,
+    embeddedRecord: RecordEmbed | null,
+    externalEmbed: ExternalEmbed | null,
+    replyTo: ReplyRefs | null,
+    validTweets: Tweet[],
     index: number,
   ): Promise<boolean> => {
     if (!agent) return false;
@@ -346,7 +352,7 @@ export const useUpload = ({
       const importCheckpoint = loadImportCheckpoint(handle);
 
       const twitterHandles = [handle.length !== 0 ? handle : "whoisanku"];
-      let videoUploadLimits: any | null = null;
+      let videoUploadLimits: { canUpload?: boolean } | null = null;
 
       for (const [index, { tweet }] of filteredTweets.entries()) {
         try {
@@ -464,25 +470,12 @@ export const useUpload = ({
                   uploadUrl.searchParams.append("did", agent.did);
                   uploadUrl.searchParams.append("name", uploadName);
 
-                  let uploadResponse: any;
+                  let uploadResponse: Response;
                   let jobStatus: AppBskyVideoDefs.JobStatus;
 
                   try {
-                    let bytesUploaded = 0;
                     const size = videoFile.size;
-
-                    const progressTrackingStream = new TransformStream({
-                      transform(chunk, controller) {
-                        controller.enqueue(chunk);
-                        bytesUploaded += chunk.byteLength;
-                      },
-                      flush() {},
-                    });
-
-                    const fileStream = videoFile.stream();
-                    const uploadStream = fileStream.pipeThrough(
-                      progressTrackingStream,
-                    );
+                    const uploadStream = videoFile.stream();
 
                     interface ExtendedRequestInit extends RequestInit {
                       duplex: "half";
@@ -514,11 +507,10 @@ export const useUpload = ({
 
                     jobStatus =
                       (await uploadResponse.json()) as AppBskyVideoDefs.JobStatus;
-                  } catch (error: any) {
-                    if (error.message.includes("already_exists")) {
-                      const errorData = JSON.parse(
-                        error.message.split(" - ")[1],
-                      );
+                  } catch (error) {
+                    const message = getErrorMessage(error);
+                    if (message.includes("already_exists")) {
+                      const errorData = JSON.parse(message.split(" - ")[1]);
 
                       jobStatus = {
                         jobId: errorData.jobId,
@@ -528,9 +520,6 @@ export const useUpload = ({
                     } else {
                       throw error;
                     }
-                  }
-
-                  if (jobStatus.error) {
                   }
 
                   let blob: BlobRef | undefined = jobStatus.blob;
@@ -552,22 +541,18 @@ export const useUpload = ({
                   }
 
                   embeddedVideo = blob;
-                } else {
                 }
-              } else {
               }
             }
-          } else {
           }
 
-          const { embeddedUrl = null, embeddedRecord = null } =
-            getEmbeddedUrlAndRecord(
-              twitterHandles,
-              tweet.entities?.urls || [],
-              filteredTweets as any,
-            );
+          const { embeddedRecord = null } = getEmbeddedUrlAndRecord(
+            twitterHandles,
+            tweet.entities?.urls || [],
+            filteredTweets,
+          );
 
-          let replyTo: {} | null = null;
+          let replyTo: ReplyRefs | null = null;
 
           function getReplyRefs(
             twitterHandles: string[],
@@ -649,7 +634,7 @@ export const useUpload = ({
               filteredTweets,
             );
           }
-          let externalEmbed = null;
+          let externalEmbed: ExternalEmbed | null = null;
 
           // Other than t.co url within full text
           function extractUrlsFromText(text: string): string[] {
@@ -663,31 +648,23 @@ export const useUpload = ({
             );
           }
 
-          function removeUrlsFromText(text: string): string {
-            // Regex to match URLs along with adjacent non-space characters
-            const urlRegex =
-              /[()[\]{}"']*\s*(https?:\/\/[^\s()]+)\s*[()[\]{}"']*/g;
-
-            // Remove URLs and their immediately adjacent punctuation
-            const cleanedText = text.replace(urlRegex, "").trim();
-
-            return cleanedText;
-          }
           // For t.co urls within full text
           if (tweet.entities?.urls) {
             for (const urlEntity of tweet.entities.urls) {
+              const expandedUrl = urlEntity.expanded_url;
               if (
-                !urlEntity.expanded_url.startsWith("https://twitter.com") &&
-                !urlEntity.expanded_url.startsWith("https://x.com")
+                expandedUrl &&
+                !expandedUrl.startsWith("https://twitter.com") &&
+                !expandedUrl.startsWith("https://x.com")
               ) {
                 try {
                   externalEmbed = await fetchEmbedUrlCard(
-                    urlEntity.expanded_url,
+                    expandedUrl,
                     agent!.agent,
                   );
-                } catch (error: any) {
+                } catch (error) {
                   console.warn(
-                    `Error fetching embed URL card: ${error.message}`,
+                    `Error fetching embed URL card: ${getErrorMessage(error)}`,
                   );
                 }
               }
@@ -701,9 +678,9 @@ export const useUpload = ({
               if (embed) {
                 externalEmbed = embed;
               }
-            } catch (error: any) {
+            } catch (error) {
               console.warn(
-                `Error fetching embed URL card from full_text: ${error.message}`,
+                `Error fetching embed URL card from full_text: ${getErrorMessage(error)}`,
               );
             }
           }

@@ -1,6 +1,17 @@
 import { Agent } from "@atproto/api";
 import { OAuthSession } from "@atproto/oauth-client-browser";
 
+type XrpcLikeError = {
+  status?: number;
+  message?: string;
+  headers?: Record<string, string | undefined>;
+};
+
+const asXrpcLikeError = (error: unknown): XrpcLikeError =>
+  typeof error === "object" && error !== null ? (error as XrpcLikeError) : {};
+
+type DidDocService = { type?: unknown; serviceEndpoint?: unknown };
+
 export class RateLimitedAgent {
   public agent: Agent;
   private waitingForRateLimit: boolean = false;
@@ -11,11 +22,12 @@ export class RateLimitedAgent {
     this.oauthSession = oauthSession;
   }
 
-  private async handleRateLimit(error: any): Promise<void> {
-    if (error.status === 429) {
+  private async handleRateLimit(error: unknown): Promise<void> {
+    const xrpcError = asXrpcLikeError(error);
+    if (xrpcError.status === 429) {
       this.waitingForRateLimit = true;
       const resetTime = new Date(
-        Number(error.headers["ratelimit-reset"]) * 1000
+        Number(xrpcError.headers?.["ratelimit-reset"]) * 1000
       );
       const waitTime = resetTime.getTime() - Date.now();
 
@@ -35,15 +47,16 @@ export class RateLimitedAgent {
           continue;
         }
         return await method();
-      } catch (error: any) {
+      } catch (error) {
         if (++attempts > 5) {
           throw error;
         }
-        if (error.message.includes("fetch failed")) {
+        const xrpcError = asXrpcLikeError(error);
+        if (xrpcError.message?.includes("fetch failed")) {
           await new Promise((resolve) => setTimeout(resolve, 2000));
           continue;
         }
-        if (error.status === 429) {
+        if (xrpcError.status === 429) {
           await this.handleRateLimit(error);
         } else {
           throw error;
@@ -96,10 +109,16 @@ export class RateLimitedAgent {
     }
 
     const { data } = await this.agent.com.atproto.server.getSession({});
-    const pdsService = data.didDoc?.service?.find(
-      (service) => service.type === "AtprotoPersonalDataServer"
-    );
-    if (!pdsService?.serviceEndpoint) {
+    const services: unknown = data.didDoc?.service;
+    const pdsService = Array.isArray(services)
+      ? (services as DidDocService[]).find(
+          (service) => service?.type === "AtprotoPersonalDataServer"
+        )
+      : undefined;
+    if (
+      typeof pdsService?.serviceEndpoint !== "string" ||
+      !pdsService.serviceEndpoint
+    ) {
       throw new Error("Unable to determine PDS host from DID document");
     }
     return new URL(pdsService.serviceEndpoint).host;

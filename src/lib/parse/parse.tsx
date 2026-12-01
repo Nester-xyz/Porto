@@ -1,6 +1,6 @@
 import { TDateRange } from "@/types/render";
 import { Tweet } from "@/types/tweets";
-import he from "he";
+import { decode as decodeHtml } from "he";
 import URI from "urijs";
 
 export const findFileFromMap = (
@@ -24,7 +24,7 @@ export const parseTweetsFile = (content: string): Tweet[] => {
       .trim();
     return JSON.parse(jsonContent);
   } catch (error) {
-    throw new Error(`Failed to parse tweets file: ${error}`);
+    throw new Error(`Failed to parse tweets file: ${error}`, { cause: error });
   }
 };
 
@@ -133,6 +133,6 @@ export async function cleanTweetText(
     return cleanedText;
   }
 
-  newText = he.decode(newText);
+  newText = decodeHtml(newText);
   return removeTcoLinks(newText);
 }

@@ -50,7 +50,7 @@ const RenderStep1: React.FC<Render1Props> = ({
           onTargetFileFound={setTargetFileFound}
         />
 
-        <div className="rounded-lg dark:bg-card dark:shadow-sm">
+        <div className="rounded-lg dark:bg-card dark:shadow-xs">
           <Calendar28
             initialDate={dateRange}
             onDateChange={(newDateRange) => setDateRange(newDateRange)}

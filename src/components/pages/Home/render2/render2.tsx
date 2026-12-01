@@ -1,9 +1,19 @@
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Render2Props } from "@/types/render";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useUpload } from "@/hooks/useUpload";
 import { Tweet } from "@/types/tweets";
+
+// Prefer the ids already chosen by the user; otherwise select every valid tweet.
+const getInitialSelection = (
+  validTweetsData: Tweet[] | undefined,
+  selectedTweetIds: string[] | undefined,
+): string[] | null => {
+  if (selectedTweetIds && selectedTweetIds.length > 0) return selectedTweetIds;
+  if (validTweetsData) return validTweetsData.map((t) => t.tweet.id);
+  return null;
+};
 import {
   Dialog,
   DialogContent,
@@ -20,11 +30,36 @@ const RenderStep2: React.FC<Render2Props> = ({
 }) => {
   const { totalTweets, validTweets, validTweetsData, selectedTweetIds } =
     shareableData;
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    () => getInitialSelection(validTweetsData, selectedTweetIds) ?? [],
+  );
+  const [selectionSource, setSelectionSource] = useState({
+    validTweetsData,
+    selectedTweetIds,
+  });
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(50);
-  const [isEmailConfirmed, setIsEmailConfirmed] = useState(true);
-  const [tweetsWithVideos, setTweetsWithVideos] = useState<Tweet[]>([]);
+  const [isEmailConfirmed] = useState(
+    () => localStorage.getItem("emailConfirmed") === "true",
+  );
+
+  // Reset the selection when the incoming tweets or ids change.
+  if (
+    selectionSource.validTweetsData !== validTweetsData ||
+    selectionSource.selectedTweetIds !== selectedTweetIds
+  ) {
+    setSelectionSource({ validTweetsData, selectedTweetIds });
+    const nextSelection = getInitialSelection(validTweetsData, selectedTweetIds);
+    if (nextSelection) setSelectedIds(nextSelection);
+  }
+
+  const tweetsWithVideos = useMemo(
+    () =>
+      validTweetsData?.filter(
+        (t) => t.tweet.extended_entities?.media?.[0]?.type === "video",
+      ) ?? [],
+    [validTweetsData],
+  );
 
   const {
     isProcessing,
@@ -38,32 +73,17 @@ const RenderStep2: React.FC<Render2Props> = ({
     shareableData,
   });
 
-  useEffect(() => {
-    const emailConfirmed = localStorage.getItem("emailConfirmed") === "true";
-    setIsEmailConfirmed(emailConfirmed);
-  }, []);
-
-  useEffect(() => {
-    if (validTweetsData) {
-      const videoTweets = validTweetsData.filter(
-        (t) => t.tweet.extended_entities?.media?.[0]?.type === "video",
-      );
-      setTweetsWithVideos(videoTweets);
-    }
-  }, [validTweetsData]);
-
-  useEffect(() => {
-    if (selectedTweetIds && selectedTweetIds.length > 0) {
-      setSelectedIds(selectedTweetIds);
-    } else if (validTweetsData) {
-      setSelectedIds(validTweetsData.map((t) => t.tweet.id));
-    }
-  }, [validTweetsData, selectedTweetIds]);
-
-  useEffect(() => {
-    if (!isProcessing && progress === 100 && selectedIds.length > 0) {
+  // Reads the latest selection without re-running when it changes.
+  const onImportFinished = useEffectEvent(() => {
+    if (selectedIds.length > 0) {
       setShareableData({ ...shareableData, selectedTweetIds: selectedIds });
       setCurrentStep(3);
+    }
+  });
+
+  useEffect(() => {
+    if (!isProcessing && progress === 100) {
+      onImportFinished();
     }
   }, [isProcessing, progress]);
 

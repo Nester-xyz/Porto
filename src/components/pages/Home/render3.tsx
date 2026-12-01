@@ -63,7 +63,7 @@ const RenderStep3: React.FC<Render3Props> = ({
           </Card>
         )}
 
-        <Card className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 border-none">
+        <Card className="p-6 bg-linear-to-r from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 border-none">
           <div className="text-center space-y-4">
             <h3 className="font-semibold text-foreground">Support Our Work</h3>
             <p className="text-sm text-muted-foreground">
@@ -71,7 +71,7 @@ const RenderStep3: React.FC<Render3Props> = ({
               free and maintained
             </p>
             <Button
-              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg transform transition hover:scale-105"
+              className="bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg transform transition hover:scale-105"
               onClick={() =>
                 window.open("https://ko-fi.com/nesterdev", "_blank")
               }

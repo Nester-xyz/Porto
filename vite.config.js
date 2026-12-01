@@ -1,21 +1,22 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "path";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": resolve(__dirname, "src"),
+      "@": resolve(import.meta.dirname, "src"),
     },
   },
   build: {
     outDir: "dist",
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         background: "src/background.tsx",
-        main: resolve(__dirname, "index.html"),
-        welcome: resolve(__dirname, "welcome.html"),
+        main: resolve(import.meta.dirname, "index.html"),
+        welcome: resolve(import.meta.dirname, "welcome.html"),
       },
       output: {
         entryFileNames: "[name].js",

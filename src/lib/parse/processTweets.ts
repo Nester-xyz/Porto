@@ -1,6 +1,5 @@
 import { TDateRange } from "@/types/render";
 import { Tweet } from "@/types/tweets";
-import { MinifyTweet } from "@/lib/parse/minify";
 import { parseTweetsFile } from "@/lib/parse/parse";
 import { sortTweetsWithDateRange } from "@/lib/parse/analyze";
 

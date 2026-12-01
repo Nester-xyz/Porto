@@ -1,31 +1,22 @@
 import { useEffect, useState } from "react";
 import { Switch } from "./ui/switch";
 
+const getInitialDarkMode = () => {
+  const stored = localStorage.getItem("theme");
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return stored === "dark" || (!stored && prefersDark);
+};
+
 const ThemeToggle = () => {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(getInitialDarkMode);
 
   useEffect(() => {
-    const stored = localStorage.getItem("theme");
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)"
-    ).matches;
-    const isDark = stored === "dark" || (!stored && prefersDark);
-    setEnabled(isDark);
-    if (isDark) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  }, []);
+    document.documentElement.classList.toggle("dark", enabled);
+  }, [enabled]);
 
   const toggle = () => {
     const newTheme = enabled ? "light" : "dark";
     setEnabled(!enabled);
-    if (newTheme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
     localStorage.setItem("theme", newTheme);
   };
 

@@ -37,6 +37,7 @@ export interface Tweet {
   tweet: {
     created_at: string;
     id: string;
+    id_str?: string;
     full_text: string;
     in_reply_to_status_id?: string;
     in_reply_to_screen_name?: string;
@@ -46,6 +47,8 @@ export interface Tweet {
       media: TMedia[];
     };
   };
+  // Set once the tweet has been posted to Bluesky.
+  bsky?: { uri: string; cid: string };
 }
 
 export interface TEmbeddedImage {

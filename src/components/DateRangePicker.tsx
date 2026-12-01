@@ -46,12 +46,15 @@ function SingleDatePicker({
   const [date, setDate] = React.useState<Date | undefined>(initialDate);
   const [month, setMonth] = React.useState<Date | undefined>(initialDate);
   const [value, setValue] = React.useState(formatDate(initialDate));
+  const [prevInitialDate, setPrevInitialDate] = React.useState(initialDate);
 
-  React.useEffect(() => {
+  // Sync local state when the parent passes a new date.
+  if (prevInitialDate !== initialDate) {
+    setPrevInitialDate(initialDate);
     setDate(initialDate);
     setMonth(initialDate);
     setValue(formatDate(initialDate));
-  }, [initialDate]);
+  }
 
   return (
     <div className="flex flex-col gap-1.5">

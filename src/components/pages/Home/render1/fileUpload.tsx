@@ -21,18 +21,14 @@ const FileUpload: React.FC<FileUploadProps> = ({
   const [files, setFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [folderName, setFolderName] = useState<string>("");
-  const [targetFileFound, setTargetFileFound] = useState<boolean | null>(null);
+  const targetFileFound =
+    files.length > 0
+      ? files.some((file) => file.name === targetFileName)
+      : null;
 
   useEffect(() => {
-    if (files.length > 0) {
-      const found = files.some((file) => file.name === targetFileName);
-      setTargetFileFound(found);
-      onTargetFileFound(found);
-    } else {
-      setTargetFileFound(null);
-      onTargetFileFound(false);
-    }
-  }, [files, targetFileName, onTargetFileFound]);
+    onTargetFileFound(targetFileFound ?? false);
+  }, [targetFileFound, onTargetFileFound]);
 
   const handleFiles = useCallback(
     (newFiles: FileList | null) => {
@@ -40,8 +36,8 @@ const FileUpload: React.FC<FileUploadProps> = ({
         const newFilesArray = Array.from(newFiles);
         const firstFile = newFilesArray[0];
 
-        if ((firstFile as any).webkitRelativePath) {
-          setFolderName((firstFile as any).webkitRelativePath.split("/")[0]);
+        if (firstFile.webkitRelativePath) {
+          setFolderName(firstFile.webkitRelativePath.split("/")[0]);
         } else if (newFilesArray.length === 1) {
           setFolderName(newFilesArray[0].name);
         } else {
@@ -136,7 +132,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center min-w-0">
                 <FolderIcon
-                  className="flex-shrink-0 w-10 h-10 text-blue-500"
+                  className="shrink-0 w-10 h-10 text-blue-500"
                   aria-hidden="true"
                 />
                 <div className="ml-4 min-w-0">
@@ -161,10 +157,10 @@ const FileUpload: React.FC<FileUploadProps> = ({
                   )}
                 </div>
               </div>
-              <div className="flex-shrink-0 ml-4">
+              <div className="shrink-0 ml-4">
                 <button
                   onClick={clearFiles}
-                  className="p-1 text-gray-500 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                  className="p-1 text-gray-500 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                 >
                   <span className="sr-only">Remove folder</span>
                   <X className="w-6 h-6" aria-hidden="true" />

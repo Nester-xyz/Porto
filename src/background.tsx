@@ -30,7 +30,7 @@ chrome.action.onClicked.addListener(async () => {
   });
 
   // Store the window ID
-  windowId = window.id || null;
+  windowId = window?.id ?? null;
 
   // Listen for window close
   chrome.windows.onRemoved.addListener((removedWindowId) => {
